@@ -56,16 +56,21 @@ impl DrawingCodec {
         r.read_exact(&mut uuid_len_buf).map_err(|e| Error::InvalidEvent(e.to_string()))?;
 
         let magic = u32::from_be_bytes(magic_buf);
-        let version = u32::from_be_bytes(ver_buf);
+        let _version = u32::from_be_bytes(ver_buf);
         let uuid_len = u32::from_be_bytes(uuid_len_buf) as usize;
 
         if magic != NOTEFUL_MAGIC {
             return Err(Error::InvalidEvent("Invalid Noteful magic".into()));
         }
 
+        // Validate uuid_len against remaining payload + 16-byte trailer before allocating
+        if uuid_len > len.saturating_sub(28) {
+            return Err(Error::InvalidEvent("Invalid UUID length in Noteful binary header".into()));
+        }
+
         let mut uuid_bytes = vec![0u8; uuid_len];
         r.read_exact(&mut uuid_bytes).map_err(|e| Error::InvalidEvent(e.to_string()))?;
-        let doc_uuid = String::from_utf8_lossy(&uuid_bytes).to_string();
+        let _doc_uuid = String::from_utf8_lossy(&uuid_bytes).to_string();
 
         // Check footer trailer at the end
         let trailer_offset = len - 16;
@@ -73,36 +78,41 @@ impl DrawingCodec {
         trailer.copy_from_slice(&bytes[trailer_offset..]);
 
         let trailer_magic = u32::from_be_bytes([trailer[0], trailer[1], trailer[2], trailer[3]]);
-        let cat_offset = u64::from_be_bytes([
+        let cat_offset_u64 = u64::from_be_bytes([
             trailer[4], trailer[5], trailer[6], trailer[7],
             trailer[8], trailer[9], trailer[10], trailer[11],
-        ]) as usize;
+        ]);
+        let cat_offset = usize::try_from(cat_offset_u64)
+            .map_err(|_| Error::InvalidEvent("Invalid Noteful catalog offset".into()))?;
         let cat_len = u32::from_be_bytes([trailer[12], trailer[13], trailer[14], trailer[15]]) as usize;
 
-        if trailer_magic == NOTEFUL_MAGIC && cat_offset < len && cat_offset + cat_len <= trailer_offset {
-            // Trailer confirmed! Check if payload contains an embedded serialized document
-            let payload_start = 12 + uuid_len;
-            let payload = &bytes[payload_start..cat_offset];
+        let payload_start = 12 + uuid_len;
+        let cat_end = cat_offset
+            .checked_add(cat_len)
+            .ok_or_else(|| Error::InvalidEvent("Noteful catalog bounds overflow".into()))?;
 
-            // Look for JSON payload embedded within chunks
-            if let Ok(doc) = serde_json::from_slice::<NotefulDocument>(payload) {
+        if trailer_magic != NOTEFUL_MAGIC
+            || cat_offset < payload_start
+            || cat_end > trailer_offset
+        {
+            return Err(Error::InvalidEvent("Corrupted Noteful binary trailer or catalog bounds".into()));
+        }
+
+        let payload = &bytes[payload_start..cat_offset];
+
+        // Look for JSON payload embedded within chunks
+        if let Ok(doc) = serde_json::from_slice::<NotefulDocument>(payload) {
+            return Ok(doc);
+        }
+
+        // Also scan for '{' in payload if prepended with chunk length
+        if let Some(pos) = payload.iter().position(|&b| b == b'{') {
+            if let Ok(doc) = serde_json::from_slice::<NotefulDocument>(&payload[pos..]) {
                 return Ok(doc);
-            }
-
-            // Also scan for '{' in payload if prepended with chunk length
-            if let Some(pos) = payload.iter().position(|&b| b == b'{') {
-                if let Ok(doc) = serde_json::from_slice::<NotefulDocument>(&payload[pos..]) {
-                    return Ok(doc);
-                }
             }
         }
 
-        // Fallback: construct document with extracted UUID
-        let mut doc = NotefulDocument::new(format!("Noteful Notebook ({})", &doc_uuid[..8.min(doc_uuid.len())]));
-        doc.id = doc_uuid;
-        doc.metadata.insert("source_format".into(), format!("native_binary_v{version:#x}"));
-        doc.metadata.insert("file_size_bytes".into(), len.to_string());
-        Ok(doc)
+        Err(Error::InvalidEvent("Corrupted or unsupported Noteful binary payload".into()))
     }
 
     /// Encode `NotefulDocument` into native binary `.noteful` bytes compliant with the reverse-engineered spec.
@@ -189,5 +199,23 @@ mod tests {
         assert_eq!(decoded.pages[0].layers[0].strokes.len(), 1);
         assert_eq!(decoded.pages[0].layers[0].tapes.len(), 1);
         assert_eq!(decoded.pages[0].layers[0].tapes[0].width, 80.0);
+    }
+
+    #[test]
+    fn test_decode_rejects_malformed_binary() {
+        // Huge uuid_len should error without OOM panic
+        let mut bad_uuid = Vec::new();
+        bad_uuid.extend_from_slice(&NOTEFUL_MAGIC.to_be_bytes());
+        bad_uuid.extend_from_slice(&NOTEFUL_VERSION.to_be_bytes());
+        bad_uuid.extend_from_slice(&0xFFFF_FFFFu32.to_be_bytes());
+        bad_uuid.extend_from_slice(&[0u8; 32]);
+        assert!(NotefulCodec::decode(&bad_uuid).is_err());
+
+        // Corrupt payload with valid header/trailer should error instead of empty doc fallback
+        let mut corrupt = NotefulCodec::encode_binary(&NotefulDocument::new("Ok")).unwrap();
+        let len = corrupt.len();
+        // Overwrite trailer magic
+        corrupt[len - 16] = 0x00;
+        assert!(NotefulCodec::decode(&corrupt).is_err());
     }
 }

@@ -567,8 +567,8 @@ impl NotefulDocument {
     }
 
     /// Import pages from a PDF document into the existing notebook.
+    /// Returns the number of pages appended.
     pub fn append_pdf_pages(&mut self, pdf_path: &str, page_count: usize, page_size: [f32; 2]) -> usize {
-        let start_idx = self.pages.len();
         let total = page_count.max(1);
         for page_num in 1..=total {
             self.pages.push(NotefulPage::new_pdf_page(
@@ -580,7 +580,7 @@ impl NotefulDocument {
             ));
         }
         self.touch();
-        start_idx
+        total
     }
 
     pub fn page_count(&self) -> usize {
@@ -605,15 +605,74 @@ impl NotefulDocument {
         if page_idx >= self.pages.len() {
             return None;
         }
-        let mut clone = self.pages[page_idx].clone();
+        let orig = &self.pages[page_idx];
+        let active_idx = orig
+            .layers
+            .iter()
+            .position(|l| l.id == orig.active_layer_id)
+            .unwrap_or(0);
+
+        let mut clone = orig.clone();
         clone.id = generate_id("page");
         for l in &mut clone.layers {
             l.id = generate_id("layer");
+            for s in &mut l.strokes {
+                s.id = generate_id("stroke");
+            }
+            for t in &mut l.tapes {
+                t.id = generate_id("tape");
+            }
+            for sh in &mut l.shapes {
+                sh.id = generate_id("shape");
+            }
+            for tb in &mut l.text_boxes {
+                tb.id = generate_id("text");
+            }
+        }
+        if let Some(active_layer) = clone.layers.get(active_idx).or_else(|| clone.layers.first()) {
+            clone.active_layer_id = active_layer.id.clone();
         }
         let insert_idx = page_idx + 1;
         self.pages.insert(insert_idx, clone);
         self.touch();
         Some(insert_idx)
+    }
+
+    pub fn move_page(&mut self, from: usize, to: usize) -> bool {
+        if from >= self.pages.len() || to >= self.pages.len() || from == to {
+            return false;
+        }
+        let page = self.pages.remove(from);
+        self.pages.insert(to, page);
+        self.touch();
+        true
+    }
+
+    /// Return a cloned document filtered according to export visibility flags.
+    pub fn filtered_for_export(
+        &self,
+        include_bg: bool,
+        include_annotations: bool,
+        include_tapes: bool,
+    ) -> Self {
+        let mut out = self.clone();
+        for page in &mut out.pages {
+            if !include_bg {
+                page.template = BackgroundTemplate::Blank;
+                page.pdf_background = None;
+            }
+            for layer in &mut page.layers {
+                if !include_annotations {
+                    layer.strokes.clear();
+                    layer.shapes.clear();
+                    layer.text_boxes.clear();
+                }
+                if !include_tapes {
+                    layer.tapes.clear();
+                }
+            }
+        }
+        out
     }
 
     pub fn delete_page(&mut self, page_idx: usize) -> bool {
@@ -652,7 +711,7 @@ pub fn generate_uuid_hex() -> String {
     format!("{:016X}{:016X}", now as u64, count)
 }
 
-fn generate_id(prefix: &str) -> String {
+pub fn generate_id(prefix: &str) -> String {
     let count = ID_COUNTER.fetch_add(1, Ordering::Relaxed);
     let now = chrono::Utc::now().timestamp_micros();
     format!("{prefix}_{now:x}_{count:x}")
@@ -726,12 +785,30 @@ pub fn recognize_stroke_shape(points: &[StrokePoint], stroke_color: RgbaColor, s
             let rx = w * 0.5;
             let ry = h * 0.5;
 
-            // Check if aspect ratio is close to circle or ellipse
-            let aspect = rx / ry;
-            if (0.75..=1.33).contains(&aspect) {
-                let r = (rx + ry) * 0.5;
+            // Measure how closely points hug the inscribed ellipse perimeter
+            // ((x - cx)/rx)^2 + ((y - cy)/ry)^2 == 1.0
+            let mean_ellipse_err: f32 = points
+                .iter()
+                .map(|p| {
+                    let nx = (p.x - cx) / rx.max(1e-3);
+                    let ny = (p.y - cy) / ry.max(1e-3);
+                    ((nx * nx + ny * ny).sqrt() - 1.0).abs()
+                })
+                .sum::<f32>()
+                / points.len() as f32;
+
+            if mean_ellipse_err < 0.22 {
+                let aspect = rx / ry;
+                if (0.85..=1.18).contains(&aspect) {
+                    let r = (rx + ry) * 0.5;
+                    return Some(NotefulShape::new(
+                        ShapeKind::Ellipse { cx, cy, rx: r, ry: r },
+                        stroke_color,
+                        stroke_width,
+                    ));
+                }
                 return Some(NotefulShape::new(
-                    ShapeKind::Ellipse { cx, cy, rx: r, ry: r },
+                    ShapeKind::Ellipse { cx, cy, rx, ry },
                     stroke_color,
                     stroke_width,
                 ));
@@ -839,10 +916,82 @@ mod tests {
         assert_eq!(bg.pdf_path, "slides.pdf");
 
         // Append more pages
-        doc.append_pdf_pages("appendix.pdf", 2, [595.0, 842.0]);
+        let added = doc.append_pdf_pages("appendix.pdf", 2, [595.0, 842.0]);
+        assert_eq!(added, 2);
         assert_eq!(doc.pages.len(), 5);
         assert_eq!(doc.pages[3].pdf_background.as_ref().unwrap().pdf_path, "appendix.pdf");
         assert_eq!(doc.pages[3].pdf_background.as_ref().unwrap().page_number, 1);
         assert_eq!(doc.pages[4].pdf_background.as_ref().unwrap().page_number, 2);
+    }
+
+    #[test]
+    fn test_duplicate_page_preserves_active_layer_and_unique_ids() {
+        let mut doc = NotefulDocument::new("Layers");
+        let layer2 = doc.pages[0].add_layer("Ink");
+        doc.pages[0].active_layer_id = layer2.clone();
+        doc.pages[0].layers[1].strokes.push(VectorStroke::new(StrokeToolKind::Pen, RgbaColor::BLACK, 2.0));
+
+        let dup_idx = doc.duplicate_page(0).unwrap();
+        assert_eq!(dup_idx, 1);
+        assert_eq!(doc.pages[1].layers.len(), 2);
+        assert_ne!(doc.pages[1].id, doc.pages[0].id);
+        assert_ne!(doc.pages[1].layers[1].id, layer2);
+        assert_eq!(doc.pages[1].active_layer_id, doc.pages[1].layers[1].id);
+        assert_ne!(doc.pages[1].layers[1].strokes[0].id, doc.pages[0].layers[1].strokes[0].id);
+    }
+
+    #[test]
+    fn test_move_page_and_filtered_export() {
+        let mut doc = NotefulDocument::new("Export");
+        doc.add_page();
+        doc.add_page();
+        let p0_id = doc.pages[0].id.clone();
+        let p2_id = doc.pages[2].id.clone();
+
+        assert!(doc.move_page(0, 2));
+        assert_eq!(doc.pages[2].id, p0_id);
+        assert_eq!(doc.pages[1].id, p2_id);
+        assert!(!doc.move_page(0, 99));
+
+        doc.pages[0].layers[0].strokes.push(VectorStroke::new(StrokeToolKind::Pen, RgbaColor::BLUE, 2.0));
+        doc.pages[0].layers[0].tapes.push(NotefulTape::new(10.0, 10.0, 50.0, 20.0, RgbaColor::TAPE_YELLOW));
+
+        let no_tapes = doc.filtered_for_export(true, true, false);
+        assert!(no_tapes.pages[0].layers[0].tapes.is_empty());
+        assert_eq!(no_tapes.pages[0].layers[0].strokes.len(), 1);
+
+        let bg_only = doc.filtered_for_export(false, false, false);
+        assert_eq!(bg_only.pages[0].template, BackgroundTemplate::Blank);
+        assert!(bg_only.pages[0].layers[0].strokes.is_empty());
+        assert!(bg_only.pages[0].layers[0].tapes.is_empty());
+    }
+
+    #[test]
+    fn test_recognize_circle_vs_square() {
+        // Circle points
+        let mut circle_pts = Vec::new();
+        for i in 0..=24 {
+            let a = (i as f32 / 24.0) * std::f32::consts::TAU;
+            circle_pts.push(StrokePoint::new(100.0 + 40.0 * a.cos(), 100.0 + 40.0 * a.sin(), 1.0, i * 10));
+        }
+        let circle = recognize_stroke_shape(&circle_pts, RgbaColor::BLACK, 2.0).unwrap();
+        assert!(matches!(circle.kind, ShapeKind::Ellipse { .. }));
+
+        // Square points (sharp corners far from inscribed circle)
+        let mut square_pts = Vec::new();
+        for i in 0..5 {
+            square_pts.push(StrokePoint::new(10.0 + i as f32 * 20.0, 10.0, 1.0, i * 10));
+        }
+        for i in 0..5 {
+            square_pts.push(StrokePoint::new(90.0, 10.0 + i as f32 * 20.0, 1.0, 50 + i * 10));
+        }
+        for i in 0..5 {
+            square_pts.push(StrokePoint::new(90.0 - i as f32 * 20.0, 90.0, 1.0, 100 + i * 10));
+        }
+        for i in 0..=5 {
+            square_pts.push(StrokePoint::new(10.0, 90.0 - i as f32 * 16.0, 1.0, 150 + i * 10));
+        }
+        let rect = recognize_stroke_shape(&square_pts, RgbaColor::BLACK, 2.0).unwrap();
+        assert!(matches!(rect.kind, ShapeKind::Rectangle { .. }));
     }
 }

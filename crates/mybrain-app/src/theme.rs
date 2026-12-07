@@ -1099,6 +1099,149 @@ pub fn paint_lock_icon(painter: &egui::Painter, rect: Rect, color: Color32, lock
     }
 }
 
+/// Paint a crisp vector highlighter marker icon.
+pub fn paint_highlighter_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let c = rect.center();
+    let stroke = Stroke::new(1.3, color);
+    painter.line_segment([pos2(c.x - 4.5, c.y + 4.5), pos2(c.x + 3.0, c.y - 3.0)], Stroke::new(3.2, color.gamma_multiply(0.45)));
+    painter.line_segment([pos2(c.x - 5.0, c.y + 5.0), pos2(c.x - 2.5, c.y + 5.0)], stroke);
+    painter.line_segment([pos2(c.x - 4.5, c.y + 3.0), pos2(c.x + 2.5, c.y - 4.0)], stroke);
+    painter.line_segment([pos2(c.x - 1.5, c.y + 5.0), pos2(c.x + 5.0, c.y - 1.5)], stroke);
+    painter.line_segment([pos2(c.x + 2.5, c.y - 4.0), pos2(c.x + 5.0, c.y - 1.5)], stroke);
+}
+
+/// Paint a crisp vector eraser icon.
+pub fn paint_eraser_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let c = rect.center();
+    let stroke = Stroke::new(1.3, color);
+    let p1 = pos2(c.x - 5.5, c.y + 2.0);
+    let p2 = pos2(c.x + 1.0, c.y - 4.5);
+    let p3 = pos2(c.x + 5.5, c.y);
+    let p4 = pos2(c.x - 1.0, c.y + 5.5);
+    painter.line_segment([p1, p2], stroke);
+    painter.line_segment([p2, p3], stroke);
+    painter.line_segment([p3, p4], stroke);
+    painter.line_segment([p4, p1], stroke);
+    painter.line_segment([pos2(c.x - 2.5, c.y - 1.0), pos2(c.x + 2.0, c.y + 3.0)], stroke);
+}
+
+/// Paint a crisp vector study tape strip icon.
+pub fn paint_tape_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let c = rect.center();
+    let r = Rect::from_center_size(c, vec2(12.0, 6.5));
+    painter.rect_filled(r, CornerRadius::same(1), color.gamma_multiply(0.35));
+    painter.rect_stroke(r, CornerRadius::same(1), Stroke::new(1.3, color), egui::StrokeKind::Inside);
+    painter.line_segment([pos2(c.x - 3.0, r.top()), pos2(c.x - 1.0, r.bottom())], Stroke::new(1.0, color));
+    painter.line_segment([pos2(c.x + 1.5, r.top()), pos2(c.x + 3.5, r.bottom())], Stroke::new(1.0, color));
+}
+
+/// Paint a crisp vector lasso loop icon.
+pub fn paint_lasso_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let c = rect.center();
+    let stroke = Stroke::new(1.3, color);
+    let pts = [
+        pos2(c.x - 5.0, c.y - 1.5),
+        pos2(c.x - 2.0, c.y - 4.5),
+        pos2(c.x + 3.5, c.y - 4.0),
+        pos2(c.x + 5.5, c.y - 0.5),
+        pos2(c.x + 2.5, c.y + 2.5),
+        pos2(c.x - 3.0, c.y + 2.0),
+    ];
+    for i in 0..pts.len() {
+        if i % 2 == 0 {
+            painter.line_segment([pts[i], pts[(i + 1) % pts.len()]], stroke);
+        }
+    }
+    painter.circle_stroke(pos2(c.x - 2.5, c.y + 4.5), 1.8, stroke);
+}
+
+/// Paint a crisp vector geometric shapes icon.
+pub fn paint_shape_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let c = rect.center();
+    let stroke = Stroke::new(1.3, color);
+    let r = Rect::from_min_max(pos2(c.x - 5.5, c.y - 5.0), pos2(c.x + 1.5, c.y + 2.0));
+    painter.rect_stroke(r, CornerRadius::same(1), stroke, egui::StrokeKind::Inside);
+    painter.circle_stroke(pos2(c.x + 2.5, c.y + 2.0), 3.6, stroke);
+}
+
+/// Paint a crisp vector text box "T" icon.
+pub fn paint_text_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let c = rect.center();
+    let stroke = Stroke::new(1.5, color);
+    painter.line_segment([pos2(c.x - 5.0, c.y - 4.5), pos2(c.x + 5.0, c.y - 4.5)], stroke);
+    painter.line_segment([pos2(c.x, c.y - 4.5), pos2(c.x, c.y + 5.5)], stroke);
+    painter.line_segment([pos2(c.x - 2.2, c.y + 5.5), pos2(c.x + 2.2, c.y + 5.5)], Stroke::new(1.2, color));
+}
+
+/// Paint a crisp vector laser pointer icon.
+pub fn paint_laser_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let c = rect.center();
+    painter.circle_filled(c, 3.2, color);
+    painter.circle_stroke(c, 5.5, Stroke::new(1.1, color.gamma_multiply(0.65)));
+}
+
+/// Paint a crisp vector hand/pan icon.
+pub fn paint_hand_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let c = rect.center();
+    let stroke = Stroke::new(1.3, color);
+    let palm = Rect::from_center_size(pos2(c.x, c.y + 2.0), vec2(7.5, 6.5));
+    painter.rect_stroke(palm, CornerRadius::same(2), stroke, egui::StrokeKind::Inside);
+    for dx in [-2.6, -0.8, 1.0, 2.8] {
+        painter.line_segment([pos2(c.x + dx, palm.top()), pos2(c.x + dx, c.y - 5.0)], stroke);
+    }
+}
+
+/// Paint a crisp vector undo arrow icon.
+pub fn paint_undo_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let c = rect.center();
+    let stroke = Stroke::new(1.4, color);
+    painter.line_segment([pos2(c.x - 4.5, c.y - 1.5), pos2(c.x + 3.0, c.y - 1.5)], stroke);
+    painter.line_segment([pos2(c.x + 3.0, c.y - 1.5), pos2(c.x + 4.5, c.y + 1.0)], stroke);
+    painter.line_segment([pos2(c.x + 4.5, c.y + 1.0), pos2(c.x + 2.5, c.y + 3.5)], stroke);
+    painter.line_segment([pos2(c.x - 4.5, c.y - 1.5), pos2(c.x - 1.5, c.y - 4.5)], stroke);
+    painter.line_segment([pos2(c.x - 4.5, c.y - 1.5), pos2(c.x - 1.5, c.y + 1.5)], stroke);
+}
+
+/// Paint a crisp vector redo arrow icon.
+pub fn paint_redo_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let c = rect.center();
+    let stroke = Stroke::new(1.4, color);
+    painter.line_segment([pos2(c.x + 4.5, c.y - 1.5), pos2(c.x - 3.0, c.y - 1.5)], stroke);
+    painter.line_segment([pos2(c.x - 3.0, c.y - 1.5), pos2(c.x - 4.5, c.y + 1.0)], stroke);
+    painter.line_segment([pos2(c.x - 4.5, c.y + 1.0), pos2(c.x - 2.5, c.y + 3.5)], stroke);
+    painter.line_segment([pos2(c.x + 4.5, c.y - 1.5), pos2(c.x + 1.5, c.y - 4.5)], stroke);
+    painter.line_segment([pos2(c.x + 4.5, c.y - 1.5), pos2(c.x + 1.5, c.y + 1.5)], stroke);
+}
+
+/// Paint a crisp vector stacked layers icon.
+pub fn paint_layers_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let c = rect.center();
+    let stroke = Stroke::new(1.2, color);
+    let top = [
+        pos2(c.x, c.y - 5.5),
+        pos2(c.x + 5.5, c.y - 2.5),
+        pos2(c.x, c.y + 0.5),
+        pos2(c.x - 5.5, c.y - 2.5),
+    ];
+    for i in 0..4 {
+        painter.line_segment([top[i], top[(i + 1) % 4]], stroke);
+    }
+    painter.line_segment([pos2(c.x - 5.5, c.y + 1.0), pos2(c.x, c.y + 4.0)], stroke);
+    painter.line_segment([pos2(c.x, c.y + 4.0), pos2(c.x + 5.5, c.y + 1.0)], stroke);
+    painter.line_segment([pos2(c.x - 5.5, c.y + 3.8), pos2(c.x, c.y + 6.5)], stroke);
+    painter.line_segment([pos2(c.x, c.y + 6.5), pos2(c.x + 5.5, c.y + 3.8)], stroke);
+}
+
+/// Paint a crisp vector pages grid/document stack icon.
+pub fn paint_pages_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let c = rect.center();
+    let stroke = Stroke::new(1.2, color);
+    let front = Rect::from_center_size(c + vec2(1.0, 1.0), vec2(9.0, 11.0));
+    painter.rect_stroke(front, CornerRadius::same(1), stroke, egui::StrokeKind::Inside);
+    painter.line_segment([pos2(front.left() - 2.5, front.top() + 1.5), pos2(front.left() - 2.5, front.bottom() - 1.5)], stroke);
+    painter.line_segment([pos2(front.left() - 2.5, front.top() - 2.0), pos2(front.right() - 2.0, front.top() - 2.0)], stroke);
+}
+
 /// Actions triggered by the custom title bar window buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowControlAction {
