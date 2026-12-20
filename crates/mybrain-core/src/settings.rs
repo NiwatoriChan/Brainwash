@@ -9,6 +9,16 @@ use crate::error::{Error, Result};
 
 pub const DEFAULT_UI_SCALE: f32 = 1.0;
 pub const DEFAULT_EDITOR_FONT_SIZE: f32 = 14.0;
+pub const DEFAULT_AUTOSAVE_ENABLED: bool = true;
+pub const DEFAULT_AUTOSAVE_DELAY_SECS: f32 = 1.5;
+
+fn default_autosave_enabled() -> bool {
+    DEFAULT_AUTOSAVE_ENABLED
+}
+
+fn default_autosave_delay_secs() -> f32 {
+    DEFAULT_AUTOSAVE_DELAY_SECS
+}
 
 /// User preferences and configuration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -44,6 +54,21 @@ pub struct AppSettings {
     /// Custom configuration JSON objects per plugin ID.
     #[serde(default)]
     pub plugin_configs: std::collections::HashMap<String, serde_json::Value>,
+    /// Whether to automatically save dirty notes after typing pauses or focus loss.
+    #[serde(default = "default_autosave_enabled")]
+    pub autosave_enabled: bool,
+    /// Debounce delay in seconds before auto-saving dirty notes.
+    #[serde(default = "default_autosave_delay_secs")]
+    pub autosave_delay_secs: f32,
+    /// Note IDs pinned to the top of the File Explorer.
+    #[serde(default)]
+    pub pinned_notes: Vec<String>,
+    /// Last active note ID to restore on startup.
+    #[serde(default)]
+    pub last_active_note: Option<String>,
+    /// Open tab note IDs to restore on startup.
+    #[serde(default)]
+    pub last_open_tabs: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +110,11 @@ impl Default for AppSettings {
             color_palette: default_color_palette(),
             enabled_plugins: std::collections::HashMap::new(),
             plugin_configs: std::collections::HashMap::new(),
+            autosave_enabled: DEFAULT_AUTOSAVE_ENABLED,
+            autosave_delay_secs: DEFAULT_AUTOSAVE_DELAY_SECS,
+            pinned_notes: Vec::new(),
+            last_active_note: None,
+            last_open_tabs: Vec::new(),
         }
     }
 }
@@ -138,6 +168,22 @@ impl AppSettings {
             self.recent_vaults.truncate(10);
         }
     }
+
+    /// Returns `true` if `note_id` is pinned in the File Explorer.
+    pub fn is_note_pinned(&self, note_id: &str) -> bool {
+        self.pinned_notes.iter().any(|p| p == note_id)
+    }
+
+    /// Toggles the pinned state of `note_id` and returns the new pinned state.
+    pub fn toggle_pin_note(&mut self, note_id: &str) -> bool {
+        if let Some(pos) = self.pinned_notes.iter().position(|p| p == note_id) {
+            self.pinned_notes.remove(pos);
+            false
+        } else {
+            self.pinned_notes.push(note_id.to_owned());
+            true
+        }
+    }
 }
 
 #[cfg(test)]
@@ -163,5 +209,35 @@ mod tests {
         assert_eq!(loaded.ui_scale, 1.15);
         assert_eq!(loaded.recent_vaults, vec!["/home/user/vault2", "/home/user/vault1"]);
         assert_eq!(loaded.folder_emojis.get("Projects"), Some(&"🚀".to_string()));
+        assert!(loaded.autosave_enabled);
+        assert!((loaded.autosave_delay_secs - DEFAULT_AUTOSAVE_DELAY_SECS).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn test_pinned_notes_and_session_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+
+        let mut settings = AppSettings::default();
+        assert!(!settings.is_note_pinned("Projects/Alpha"));
+        assert!(settings.toggle_pin_note("Projects/Alpha"));
+        assert!(settings.is_note_pinned("Projects/Alpha"));
+        assert!(settings.toggle_pin_note("Daily/2026-12-18"));
+        assert!(!settings.toggle_pin_note("Projects/Alpha"));
+        assert!(!settings.is_note_pinned("Projects/Alpha"));
+
+        settings.autosave_enabled = false;
+        settings.autosave_delay_secs = 3.0;
+        settings.last_active_note = Some("Daily/2026-12-18".into());
+        settings.last_open_tabs = vec!["Daily/2026-12-18".into(), "Projects/Beta".into()];
+
+        settings.save_to_file(&path).expect("save succeeds");
+        let loaded = AppSettings::load_from_file(&path);
+
+        assert!(!loaded.autosave_enabled);
+        assert!((loaded.autosave_delay_secs - 3.0).abs() < f32::EPSILON);
+        assert_eq!(loaded.pinned_notes, vec!["Daily/2026-12-18"]);
+        assert_eq!(loaded.last_active_note.as_deref(), Some("Daily/2026-12-18"));
+        assert_eq!(loaded.last_open_tabs, vec!["Daily/2026-12-18", "Projects/Beta"]);
     }
 }

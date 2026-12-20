@@ -1,0 +1,327 @@
+//! Unit and headless Rune integration tests for `AppShell` and custom modules.
+
+use mybrain_core::events_bus::AppEvent;
+use mybrain_core::note::NoteId;
+use mybrain_core::settings::AppSettings;
+use rune::{Env, Runtime};
+
+use crate::modules::custom::template::{self, ScratchpadConfig, ScratchpadModule};
+use crate::shell::app_shell::AppShell;
+use crate::theme;
+
+fn temp_app_shell() -> (tempfile::TempDir, AppShell) {
+    let tmp = tempfile::tempdir().unwrap();
+    let shell = AppShell::new(tmp.path().to_path_buf()).unwrap();
+    (tmp, shell)
+}
+
+#[test]
+fn test_is_reserved_special_folder() {
+    let (_tmp, shell) = temp_app_shell();
+    assert!(shell.is_reserved_special_folder("Daily"));
+    assert!(shell.is_reserved_special_folder("Daily/2026"));
+    assert!(shell.is_reserved_special_folder("Quick Notes"));
+    assert!(shell.is_reserved_special_folder("Events"));
+    assert!(!shell.is_reserved_special_folder("Projects"));
+}
+
+#[test]
+fn test_is_daily_and_event_isolation() {
+    let (_tmp, mut shell) = temp_app_shell();
+    let daily_id = NoteId::new("Daily/2026-10-25").unwrap();
+    let event_id = NoteId::new("Events/Standup").unwrap();
+    let normal_id = NoteId::new("Notes/Hello").unwrap();
+    shell.vault.create(daily_id.clone(), "# Daily").unwrap();
+    shell
+        .vault
+        .create(event_id.clone(), "---\ntype: event\ndate: 2026-10-25\n---\n")
+        .unwrap();
+    shell.vault.create(normal_id.clone(), "# Hello").unwrap();
+
+    assert!(shell.is_daily_note(&daily_id));
+    assert!(!shell.is_daily_note(&normal_id));
+    assert!(shell.is_event_note(&event_id));
+    assert!(!shell.is_event_note(&normal_id));
+    assert!(shell.is_daily_or_event_folder("Daily"));
+    assert!(shell.is_daily_or_event_folder("Events"));
+    assert!(!shell.is_daily_or_event_folder("Notes"));
+}
+
+#[test]
+fn test_folder_emoji() {
+    let (_tmp, mut shell) = temp_app_shell();
+    assert_eq!(shell.get_folder_emoji("Projects"), None);
+    shell.set_folder_emoji("Projects", Some("🚀"));
+    assert_eq!(shell.get_folder_emoji("Projects").as_deref(), Some("🚀"));
+    shell.set_folder_emoji("Projects", None);
+    assert_eq!(shell.get_folder_emoji("Projects"), None);
+}
+
+#[test]
+fn test_folder_color() {
+    let (_tmp, mut shell) = temp_app_shell();
+    assert_eq!(shell.get_folder_color("Projects"), None);
+    shell.set_folder_color("Projects", Some("#eb5757"));
+    assert_eq!(
+        shell.get_folder_color("Projects"),
+        Some(theme::rgb(235, 87, 87))
+    );
+    shell.set_folder_color("Projects", None);
+    assert_eq!(shell.get_folder_color("Projects"), None);
+}
+
+#[test]
+fn test_note_custom_color_and_emoji() {
+    let (_tmp, mut shell) = temp_app_shell();
+    let note_id = NoteId::new("Projects/Idea").unwrap();
+    shell.vault.create(note_id.clone(), "# Idea\n").unwrap();
+    shell.set_note_color(&note_id, Some("#2d9cdb"));
+    shell.set_note_emoji(&note_id, Some("💡"));
+    assert_eq!(
+        shell.get_note_color(&note_id),
+        Some(theme::rgb(45, 156, 219))
+    );
+    assert_eq!(shell.get_note_emoji(&note_id).as_deref(), Some("💡"));
+}
+
+#[test]
+fn test_module_dynamic_enable_disable_and_fallback() {
+    let (_tmp, mut shell) = temp_app_shell();
+    assert!(shell.modules.is_enabled("core.quick_note"));
+    let before = shell.modules.enabled_ribbon_buttons().len();
+    shell.toggle_module_enabled("core.quick_note", false);
+    assert!(!shell.modules.is_enabled("core.quick_note"));
+    assert_eq!(shell.modules.enabled_ribbon_buttons().len(), before - 1);
+    shell.toggle_module_enabled("core.quick_note", true);
+    assert!(shell.modules.is_enabled("core.quick_note"));
+}
+
+#[test]
+fn test_right_panel_toggle_and_connection() {
+    let (_tmp, mut shell) = temp_app_shell();
+    assert!(shell.active_right_plugin.is_none());
+    shell
+        .event_bus
+        .emit(AppEvent::ToggleRightPanel("core.backlinks".into()));
+    shell.process_events();
+    assert_eq!(shell.active_right_plugin.as_deref(), Some("core.backlinks"));
+    shell
+        .event_bus
+        .emit(AppEvent::ToggleRightPanel("core.backlinks".into()));
+    shell.process_events();
+    assert!(shell.active_right_plugin.is_none());
+}
+
+#[test]
+fn test_session_restore_and_vault_reload() {
+    let tmp = tempfile::tempdir().unwrap();
+    let note_a = NoteId::new("Notes/Alpha").unwrap();
+    {
+        let mut shell = AppShell::new(tmp.path().to_path_buf()).unwrap();
+        shell
+            .vault
+            .create(note_a.clone(), "# Alpha\nInitial")
+            .unwrap();
+        shell
+            .event_bus
+            .emit(AppEvent::RequestOpenNote(note_a.clone()));
+        shell.process_events();
+        shell.flush_all_saves();
+    }
+    let disk_path = tmp.path().join("Notes").join("Alpha.md");
+    std::fs::write(&disk_path, "# Alpha\nExternal update").unwrap();
+
+    let mut shell = AppShell::new(tmp.path().to_path_buf()).unwrap();
+    assert_eq!(shell.active_note.as_ref(), Some(&note_a));
+    shell.reload_vault_from_disk();
+    assert!(
+        shell
+            .vault
+            .get(&note_a)
+            .unwrap()
+            .content
+            .contains("External update")
+    );
+}
+
+#[test]
+fn test_flush_all_saves_persists_settings() {
+    let (_tmp, mut shell) = temp_app_shell();
+    shell.settings.toggle_pin_note("Projects/Important");
+    shell.flush_all_saves();
+    let loaded = AppSettings::load_from_file(&shell.settings_path);
+    assert!(loaded.is_note_pinned("Projects/Important"));
+}
+
+#[test]
+fn test_rune_headless_layout_and_shortcuts() {
+    let (_tmp, shell) = temp_app_shell();
+    let env = Env {
+        system_dark: true,
+        scale: 1.0,
+    };
+    let mut rt = Runtime::new(shell, AppShell::view, (1280.0, 820.0), env);
+    rt.frame(0.0);
+
+    for key in [
+        "shell-top-bar",
+        "shell-ribbon",
+        "shell-side-panel",
+        "shell-main-workspace",
+        "shell-status-bar",
+    ] {
+        let _rect = rt
+            .presented(key)
+            .unwrap_or_else(|| panic!("missing element {key}"));
+    }
+
+    let (sx, sy) = rt.find("top-bar-search-trigger").expect("search trigger");
+    rt.pointer_down(sx, sy);
+    rt.pointer_up(sx, sy);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.state.command_palette_state.is_open);
+    assert!(rt.presented("command-palette-card").is_some());
+
+    let mut rt2 = Runtime::new(
+        AppShell::new(_tmp.path().to_path_buf()).unwrap(),
+        AppShell::view,
+        (1280.0, 820.0),
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
+    );
+    rt2.frame(0.0);
+    let (bx, by) = rt2
+        .find("top-bar-backlinks-toggle")
+        .expect("backlinks toggle");
+    rt2.pointer_down(bx, by);
+    rt2.pointer_up(bx, by);
+    rt2.frame(1.0 / 60.0);
+    assert!(rt2.presented("shell-right-panel").is_some());
+
+    for (btn_key, expected_el) in [
+        ("ribbon-core.daily", "daily-scroll"),
+        ("ribbon-core.graph", "graph-canvas"),
+        ("ribbon-core.drawing", "drawing-stage"),
+        ("ribbon-core.quick_note", "quick-scroll"),
+        ("ribbon-core.events", "events-scroll"),
+    ] {
+        let (rx, ry) = rt2
+            .find(btn_key)
+            .unwrap_or_else(|| panic!("missing {btn_key}"));
+        rt2.pointer_down(rx, ry);
+        rt2.pointer_up(rx, ry);
+        rt2.frame(1.0 / 60.0);
+        assert!(
+            rt2.presented(expected_el).is_some(),
+            "expected {expected_el} after clicking {btn_key}"
+        );
+    }
+}
+
+#[test]
+fn test_custom_module_full_sdk_lifecycle() {
+    let tmp = tempfile::tempdir().unwrap();
+    let scratch_path = tmp.path().join("demo.scratch");
+    std::fs::write(&scratch_path, "Initial scratch").unwrap();
+
+    let shell = AppShell::new_with_modules(tmp.path().to_path_buf(), |reg, settings| {
+        reg.register(ScratchpadModule::new(), settings);
+    })
+    .unwrap();
+
+    let mut rt = Runtime::new(
+        shell,
+        AppShell::view,
+        (1280.0, 820.0),
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
+    );
+    rt.frame(0.0);
+
+    // 1. Custom module ribbon button appears and Explorer discovers `.scratch` files.
+    let (rx, ry) = rt
+        .find("ribbon-custom.scratchpad")
+        .expect("custom ribbon button");
+    assert!(rt.presented("file-demo.scratch").is_some());
+
+    // 2. Clicking the custom ribbon button opens the custom workspace view.
+    rt.pointer_down(rx, ry);
+    rt.pointer_up(rx, ry);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.presented("scratchpad-root").is_some());
+    assert!(rt.presented("scratchpad-input").is_some());
+
+    // 3. `on_poll` fires while active.
+    let before_ticks = rt.state.module::<ScratchpadModule>().unwrap().poll_ticks;
+    rt.state.poll(0.1);
+    let after_ticks = rt.state.module::<ScratchpadModule>().unwrap().poll_ticks;
+    assert_eq!(after_ticks, before_ticks + 1);
+
+    // 4. `AppEvent::RequestOpenFile` routes `.scratch` directly to the custom module.
+    rt.state
+        .event_bus
+        .emit(AppEvent::RequestOpenFile("demo.scratch".into()));
+    rt.state.process_events();
+    assert_eq!(
+        rt.state
+            .module::<ScratchpadModule>()
+            .unwrap()
+            .buffer
+            .text,
+        "Initial scratch"
+    );
+
+    // 5. Clicking Help invokes `sdk::on_module`, shows overlay, and `dismiss_overlay()` closes it.
+    let (hx, hy) = rt.find("scratchpad-help-btn").expect("help button");
+    rt.pointer_down(hx, hy);
+    rt.pointer_up(hx, hy);
+    rt.frame(2.0 / 60.0);
+    assert!(
+        rt.state
+            .module::<ScratchpadModule>()
+            .unwrap()
+            .show_help_modal
+    );
+    assert!(rt.presented("scratchpad-help-modal").is_some());
+    assert!(rt.state.modules.dismiss_any_overlay());
+    assert!(
+        !rt.state
+            .module::<ScratchpadModule>()
+            .unwrap()
+            .show_help_modal
+    );
+
+    // 6. Typed config persists via `ModuleContext::set_config` on disable and reloads on enable.
+    rt.state
+        .module_mut::<ScratchpadModule>()
+        .unwrap()
+        .config
+        .default_header = "My Notes".into();
+    rt.state.toggle_module_enabled(template::ID, false);
+    assert!(!rt.state.modules.is_enabled(template::ID));
+    let persisted: ScratchpadConfig = serde_json::from_value(
+        rt.state
+            .settings
+            .plugin_configs
+            .get(template::ID)
+            .cloned()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(persisted.default_header, "My Notes");
+
+    rt.state.toggle_module_enabled(template::ID, true);
+    assert!(rt.state.modules.is_enabled(template::ID));
+    assert_eq!(
+        rt.state
+            .module::<ScratchpadModule>()
+            .unwrap()
+            .config
+            .default_header,
+        "My Notes"
+    );
+}

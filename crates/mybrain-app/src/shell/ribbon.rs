@@ -1,187 +1,163 @@
-//! Permanent vertical left icon ribbon bar.
+//! Permanent vertical left icon ribbon bar (Rune declarative view).
 
-use egui::{vec2, Align2, Color32, CornerRadius, CursorIcon, Frame, Margin, Rect, Sense, Stroke, Ui};
+use rune::{Color, Cursor, El, Icon, col, el, icon, row};
 
-use crate::plugins::{PluginRegistry, PluginViewType, RibbonSlot};
+use crate::modules::{ModuleViewType, RibbonSlot};
+use crate::shell::AppShell;
 use crate::theme::{self, Tokens};
 
-pub struct RibbonAction {
-    pub toggle_side: Option<String>,
-    pub toggle_right: Option<String>,
-    pub switch_main: Option<String>,
-    pub open_modal: Option<String>,
-    pub open_command_palette: bool,
-    pub open_vault_switcher: bool,
-    pub open_settings: bool,
-}
+/// Render the permanent, non-collapsible 44pt vertical ribbon on the left edge of the window.
+pub fn view_ribbon(shell: &AppShell, t: &Tokens) -> El {
+    let buttons = shell.modules.enabled_ribbon_buttons();
+    let top_buttons: Vec<_> = buttons
+        .into_iter()
+        .filter(|(_, b)| b.slot == RibbonSlot::Top)
+        .collect();
 
-impl Default for RibbonAction {
-    fn default() -> Self {
-        Self {
-            toggle_side: None,
-            toggle_right: None,
-            switch_main: None,
-            open_modal: None,
-            open_command_palette: false,
-            open_vault_switcher: false,
-            open_settings: false,
-        }
-    }
-}
-
-/// Render the permanent, non-collapsible vertical ribbon on the left edge of the window.
-pub fn render_ribbon(
-    ui: &mut Ui,
-    registry: &PluginRegistry,
-    active_main: Option<&str>,
-    active_side: Option<&str>,
-    active_right: Option<&str>,
-    t: &Tokens,
-) -> RibbonAction {
-    let mut action = RibbonAction::default();
-
-    let ribbon_frame = Frame::NONE
+    let mut bar = col()
+        .key("shell-ribbon")
+        .w(44.0)
+        .h_full()
+        .py(8.0)
+        .gap(6.0)
+        .items_center()
         .fill(t.dock)
-        .stroke(Stroke::new(1.0, t.separator))
-        .inner_margin(Margin::symmetric(4, 8));
+        .border_sides([0.0, 1.0, 0.0, 0.0], t.separator);
 
-    ribbon_frame.show(ui, |ui| {
-        ui.set_width(42.0);
-        let _max_height = ui.available_height();
+    for (id, btn) in top_buttons {
+        let is_active = match btn.view_type {
+            ModuleViewType::MainWorkspace => shell.active_main_plugin.as_deref() == Some(id),
+            ModuleViewType::SidePanel => shell.active_side_plugin.as_deref() == Some(id),
+            ModuleViewType::RightPanel => shell.active_right_plugin.as_deref() == Some(id),
+            _ => false,
+        };
+        let ic = btn.icon.resolve();
+        let view_type = btn.view_type;
+        let module_id = id;
+        let key = format!("ribbon-{id}");
 
-        ui.vertical_centered(|ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-
-            // Top Stack: Dynamic plugin buttons
-            let buttons = registry.enabled_ribbon_buttons();
-            let top_buttons: Vec<_> = buttons.into_iter().filter(|(_, b)| b.slot == RibbonSlot::Top).collect();
-
-            for (id, btn) in top_buttons {
-                let is_active = match btn.view_type {
-                    PluginViewType::MainWorkspace => active_main == Some(id),
-                    PluginViewType::SidePanel => active_side == Some(id),
-                    PluginViewType::RightPanel => active_right == Some(id),
-                    _ => false,
-                };
-
-                let resp = render_ribbon_icon_button(ui, btn.icon, btn.tooltip, is_active, t);
-                if resp.clicked() {
-                    match btn.view_type {
-                        PluginViewType::SidePanel => {
-                            action.toggle_side = Some(id.to_string());
+        bar = bar.child(
+            ribbon_icon_button(&key, ic, btn.tooltip, is_active, t).on_press(
+                move |s: &mut AppShell| match view_type {
+                    ModuleViewType::SidePanel => {
+                        if s.active_side_plugin.as_deref() == Some(module_id) {
+                            s.active_side_plugin = None;
+                        } else {
+                            s.active_side_plugin = Some(module_id.to_string());
                         }
-                        PluginViewType::RightPanel => {
-                            action.toggle_right = Some(id.to_string());
-                        }
-                        PluginViewType::MainWorkspace => {
-                            action.switch_main = Some(id.to_string());
-                        }
-                        PluginViewType::ModalOverlay => {
-                            action.open_modal = Some(id.to_string());
-                        }
-                        PluginViewType::Background => {}
                     }
-                }
-            }
-
-            // Push bottom pinned actions to bottom of window
-            let remaining = ui.available_height() - 120.0;
-            if remaining > 0.0 {
-                ui.add_space(remaining);
-            }
-
-            ui.separator();
-
-            // Bottom Stack: Pinned Shell Actions
-            // 1. Command Palette
-            let cp_resp = render_ribbon_icon_button(ui, "🔍", "Command Palette (Ctrl+P)", false, t);
-            if cp_resp.clicked() {
-                action.open_command_palette = true;
-            }
-
-            // 2. Vault Switcher
-            let vault_resp = render_ribbon_icon_button(ui, "🗄️", "Switch Vault (Ctrl+O)", false, t);
-            if vault_resp.clicked() {
-                action.open_vault_switcher = true;
-            }
-
-            // 3. Settings / Plugin Manager
-            let settings_resp = render_ribbon_icon_button(ui, "⚙️", "Settings & Plugins (Ctrl+,)", false, t);
-            if settings_resp.clicked() {
-                action.open_settings = true;
-            }
-        });
-    });
-
-    action
-}
-
-fn render_ribbon_icon_button(
-    ui: &mut Ui,
-    icon: &str,
-    tooltip: &str,
-    is_active: bool,
-    t: &Tokens,
-) -> egui::Response {
-    let btn_size = vec2(36.0, 36.0);
-    let (rect, resp) = ui.allocate_exact_size(btn_size, Sense::click());
-    let hovered = resp.hovered();
-
-    let bg = if is_active {
-        t.accent.gamma_multiply(0.2)
-    } else if hovered {
-        t.hover
-    } else {
-        Color32::TRANSPARENT
-    };
-
-    ui.painter().rect_filled(rect, CornerRadius::same(t.radius_sm as u8), bg);
-
-    if is_active {
-        // Active indicator line on the left edge
-        let indicator = Rect::from_min_size(rect.left_top() + vec2(-2.0, 6.0), vec2(3.0, 24.0));
-        ui.painter().rect_filled(indicator, CornerRadius::same(2), t.accent);
-    }
-
-    let color = if is_active {
-        t.accent_text
-    } else if hovered {
-        t.text
-    } else {
-        t.text_dim
-    };
-
-    if icon == "calendar" || icon == "📅" || icon == "🗓" || icon == "events" {
-        theme::paint_calendar_icon(ui.painter(), rect, color);
-    } else if icon == "graph" || icon == "🕸" || icon == "🕸️" {
-        theme::paint_graph_icon(ui.painter(), rect, color);
-    } else if icon == "folder" || icon == "📁" || icon == "explorer" {
-        theme::paint_folder_icon(ui.painter(), rect, color);
-    } else if icon == "drawing" || icon == "🎨" || icon == "palette" {
-        theme::paint_drawing_icon(ui.painter(), rect, color);
-    } else if icon == "quick_note" || icon == "⚡" || icon == "bolt" {
-        theme::paint_bolt_icon(ui.painter(), rect, color);
-    } else if icon == "search" || icon == "🔍" {
-        theme::paint_search_icon(ui.painter(), rect.center(), 14.0, color);
-    } else if icon == "vault" || icon == "🗄" || icon == "🗄️" {
-        theme::paint_vault_icon(ui.painter(), rect, color);
-    } else if icon == "settings" || icon == "⚙" || icon == "⚙️" {
-        theme::paint_gear_icon(ui.painter(), rect, color);
-    } else if icon == "link" || icon == "🔗" || icon == "backlinks" {
-        theme::paint_link_icon(ui.painter(), rect, color);
-    } else if icon == "notes" || icon == "pencil" || icon == "📝" {
-        theme::paint_pencil_icon(ui.painter(), rect, color);
-    } else if icon == "canvas" {
-        theme::paint_canvas_icon(ui.painter(), rect, color);
-    } else {
-        ui.painter().text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            icon,
-            egui::FontId::proportional(16.0),
-            color,
+                    ModuleViewType::RightPanel => {
+                        if s.active_right_plugin.as_deref() == Some(module_id) {
+                            s.active_right_plugin = None;
+                        } else {
+                            s.active_right_plugin = Some(module_id.to_string());
+                        }
+                    }
+                    ModuleViewType::MainWorkspace => {
+                        s.active_main_plugin = Some(module_id.to_string());
+                    }
+                    ModuleViewType::ModalOverlay => {
+                        s.event_bus
+                            .emit(mybrain_core::events_bus::AppEvent::OpenModal(
+                                module_id.to_string(),
+                            ));
+                        s.process_events();
+                    }
+                    ModuleViewType::Background => {}
+                },
+            ),
         );
     }
 
-    resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tooltip)
+    bar = bar
+        .child(el().grow(1.0))
+        .child(el().w(24.0).h(1.0).fill(t.separator))
+        .child(
+            ribbon_icon_button(
+                "ribbon-command-palette",
+                &theme::ICON_SEARCH,
+                "Command Palette (Ctrl+P)",
+                shell.command_palette_state.is_open,
+                t,
+            )
+            .on_press(|s: &mut AppShell| {
+                s.command_palette_state.is_open = !s.command_palette_state.is_open;
+                if s.command_palette_state.is_open {
+                    s.command_palette_state.query.focused = true;
+                }
+            }),
+        )
+        .child(
+            ribbon_icon_button(
+                "ribbon-vault-switcher",
+                &theme::ICON_VAULT,
+                "Switch Vault (Ctrl+O)",
+                shell.vault_switcher_state.is_open,
+                t,
+            )
+            .on_press(|s: &mut AppShell| {
+                s.vault_switcher_state.is_open = true;
+                s.vault_switcher_state.input_path.focused = true;
+            }),
+        )
+        .child(
+            ribbon_icon_button(
+                "ribbon-settings",
+                &theme::ICON_GEAR,
+                "Settings & Plugins (Ctrl+,)",
+                shell.show_settings_dialog,
+                t,
+            )
+            .on_press(|s: &mut AppShell| {
+                s.show_settings_dialog = true;
+            }),
+        );
+
+    bar
+}
+
+fn ribbon_icon_button(
+    key: &str,
+    ic: &'static Icon,
+    tooltip: &'static str,
+    is_active: bool,
+    t: &Tokens,
+) -> El {
+    let fg = if is_active {
+        t.accent_text
+    } else {
+        t.text_dim
+    };
+    let mut btn = row()
+        .key(key.to_string())
+        .size(34.0, 34.0)
+        .center()
+        .radius(t.radius_sm)
+        .fill(if is_active {
+            t.accent.alpha(0.20)
+        } else {
+            Color::TRANSPARENT
+        })
+        .hover(if is_active {
+            t.accent.alpha(0.28)
+        } else {
+            t.hover
+        })
+        .press(t.pressed)
+        .cursor(Cursor::Pointer)
+        .role("button")
+        .label(tooltip)
+        .help(tooltip)
+        .child(icon(ic, 17.0).color(fg));
+
+    if is_active {
+        btn = btn.child(
+            el().absolute(-5.0, 6.0)
+                .size(3.0, 22.0)
+                .radius(1.5)
+                .fill(t.accent),
+        );
+    }
+
+    btn
 }

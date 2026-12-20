@@ -17,6 +17,7 @@ let
     libxi
     libxrandr
     fontconfig
+    vulkan-loader
   ];
 in
 pkgs.mkShell {

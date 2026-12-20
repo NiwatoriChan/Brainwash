@@ -252,8 +252,17 @@ impl Vault {
         hits
     }
 
-    /// Returns relative paths of all `*.canvas` files in the vault.
-    pub fn list_canvas_files(&self) -> Vec<String> {
+    /// Returns relative paths of all files matching any suffix in `suffixes`
+    /// (case-insensitive), skipping hidden directories, sorted lexicographically.
+    pub fn list_files_matching(&self, suffixes: &[&str]) -> Vec<String> {
+        let lower_suffixes: Vec<String> = suffixes
+            .iter()
+            .map(|s| s.to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if lower_suffixes.is_empty() {
+            return Vec::new();
+        }
         let walker = WalkDir::new(&self.root)
             .follow_links(true)
             .into_iter()
@@ -262,16 +271,23 @@ impl Vault {
         let mut res = Vec::new();
         for entry in walker.filter_map(std::result::Result::ok) {
             let path = entry.path();
-            if entry.file_type().is_file()
-                && path.extension().and_then(|e| e.to_str()) == Some("canvas")
-            {
+            if entry.file_type().is_file() {
                 if let Ok(rel) = path.strip_prefix(&self.root) {
-                    res.push(rel.to_string_lossy().into_owned());
+                    let rel_str = rel.to_string_lossy().into_owned();
+                    let rel_lower = rel_str.to_ascii_lowercase();
+                    if lower_suffixes.iter().any(|s| rel_lower.ends_with(s)) {
+                        res.push(rel_str);
+                    }
                 }
             }
         }
         res.sort();
         res
+    }
+
+    /// Returns relative paths of all `*.canvas` files in the vault.
+    pub fn list_canvas_files(&self) -> Vec<String> {
+        self.list_files_matching(&[".canvas"])
     }
 
     /// Loads a `.canvas` file by path relative to vault root.
@@ -292,31 +308,9 @@ impl Vault {
         atomic_write(&path, &json)
     }
 
-    /// Returns relative paths of all `*.noteful` and `*.noteful.json` files in the vault.
+    /// Returns relative paths of all `*.noteful`, `*.drawing`, `*.noteful.json`, and `*.drawing.json` files in the vault.
     pub fn list_noteful_files(&self) -> Vec<String> {
-        let walker = WalkDir::new(&self.root)
-            .follow_links(true)
-            .into_iter()
-            .filter_entry(|e| e.depth() == 0 || !is_hidden(e.path()));
-
-        let mut res = Vec::new();
-        for entry in walker.filter_map(std::result::Result::ok) {
-            let path = entry.path();
-            if entry.file_type().is_file() {
-                let ext = path.extension().and_then(|e| e.to_str());
-                let is_drawing = ext == Some("noteful")
-                    || ext == Some("drawing")
-                    || path.to_string_lossy().ends_with(".noteful.json")
-                    || path.to_string_lossy().ends_with(".drawing.json");
-                if is_drawing {
-                    if let Ok(rel) = path.strip_prefix(&self.root) {
-                        res.push(rel.to_string_lossy().into_owned());
-                    }
-                }
-            }
-        }
-        res.sort();
-        res
+        self.list_files_matching(&[".noteful", ".drawing", ".noteful.json", ".drawing.json"])
     }
 
     /// All drawing documents (.drawing / .noteful) relative to the vault root.
@@ -642,5 +636,27 @@ mod tests {
         let loaded = v.load_noteful("Math/Calculus.noteful").unwrap();
         assert_eq!(loaded.title, "Calculus Notes");
         assert_eq!(loaded.pages.len(), 1);
+    }
+
+    #[test]
+    fn list_files_matching_handles_case_multipart_and_hidden() {
+        let (_d, v) = vault();
+        let root = v.root();
+        fs::create_dir_all(root.join("Notes")).unwrap();
+        fs::create_dir_all(root.join(".hidden")).unwrap();
+        fs::write(root.join("alpha.SCRATCH"), "a").unwrap();
+        fs::write(root.join("Notes/beta.scratch.json"), "b").unwrap();
+        fs::write(root.join("Notes/ignore.txt"), "c").unwrap();
+        fs::write(root.join(".hidden/secret.scratch"), "d").unwrap();
+
+        let matches = v.list_files_matching(&[".scratch", ".scratch.json"]);
+        assert_eq!(
+            matches,
+            vec![
+                "Notes/beta.scratch.json".to_string(),
+                "alpha.SCRATCH".to_string(),
+            ]
+        );
+        assert!(v.list_files_matching(&[]).is_empty());
     }
 }

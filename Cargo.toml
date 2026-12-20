@@ -18,13 +18,12 @@ thiserror = "2"
 walkdir = "2"
 tempfile = "3"
 
-eframe = { version = "0.37", default-features = false, features = ["glow", "persistence", "default_fonts", "wayland", "x11"] }
-egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "f50a6790037b6c7e81649022363ca9c4eea47be5" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "f50a6790037b6c7e81649022363ca9c4eea47be5", features = ["markdown", "syntax", "shell-layout", "menu", "extra-widgets"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 log = "0.4"
 env_logger = "0.11"
 dirs = "6"
-arboard = "3"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

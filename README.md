@@ -1,85 +1,38 @@
 # Brainwash
 
-A blazing-fast, local-first personal knowledge base and graph built in Rust with [egui](https://github.com/emilk/egui) and [eframe](https://crates.io/crates/eframe).
+**Brainwash** (`mybrain`) v0.2.0 is a fast, local-first personal knowledge base, vector drawing & PDF annotation notebook, and interactive knowledge graph built in **100% safe Rust** (`unsafe_code = "forbid"`) with [Rune](https://github.com/anomalyco/rune) (`rune` + `rune-kit`).
+
+## Highlights
+
+- **Native GPU-Accelerated UI**: Powered by Rune with no Electron or web-engine overhead.
+- **Standard Zero-`unsafe` Module Architecture**: Every feature implements the `Module` trait and registers dynamically in `ModuleRegistry` — toggle modules on or off at runtime without restarting.
+- **Local-First, Obsidian-Compatible Vaults**: Plain `.md`, `.canvas`, and `.drawing`/`.noteful` files you can sync, back up, or version-control with Git or open directly in Obsidian.
+- **Three-Pane Shell & 5 Themes**: Always-visible left ribbon, collapsible explorer and connections panels, Command Palette, Vault Switcher, and curated themes.
 
 ---
 
-## Inspiration & Philosophy
+## Built-in Modules
 
-**Brainwash is inspired by [Obsidian](https://obsidian.md/), but customized directly to personal workflow and needs.**
-
-Obsidian proved that plain Markdown files and bidirectional `[[wiki links]]` form the ideal foundation for personal knowledge management. However, Obsidian is built on Electron, often takes seconds to boot, carries heavy memory overhead, and requires dozens of third-party community plugins just to get basic daily journaling, calendar agendas, and quick note capture working.
-
-**Brainwash re-engineers this experience from the ground up in Rust:**
-* **Instant Native Performance**: Boots in milliseconds with negligible RAM usage and zero web-engine overhead.
-* **Modular Plugin Architecture**: Every feature view—from the File Explorer and Markdown Editor to Visual Canvas, Graph, and Backlinks—is an isolated, self-contained plugin.
-* **Runtime Enable/Disable**: Toggle any feature plugin dynamically on the fly in Settings without restarting the application.
-* **100% Obsidian Compatible**: Notes are stored as standard `.md` files and `.canvas` files in a local vault directory. Open, sync, or git-track the exact same folder in Obsidian seamlessly.
-* **Dedicated Three-Pane Layout**: Always-visible left ribbon bar, collapsible left navigation explorer, central workspace, and collapsible right connections panel.
-* **PhotoCraft Visual Aesthetics**: Features the design system and curated palettes from [PhotoCraft](https://github.com/storytold/photocraft), with thin floating overlay scrollbars, sleek typography, and zero missing-font tofu glitches.
+| Module | ID | Surface | Description |
+|---|---|---|---|
+| **File Explorer** | `core.explorer` | Left Side Panel | Hierarchical folder/note/file tree, real-time search, pinned notes, custom folder/note emojis & colors, context menus, and dynamic discovery of module-registered file types. |
+| **Markdown Notes** | `core.markdown` | Main Workspace | Multi-tab editor with Edit / Split / Preview modes (`Ctrl+E`), syntax highlighting, interactive preview checkboxes, `[[wiki link]]` autocomplete, vault-wide link rewriting on rename, formatting/table/image toolbar, embedded images, and navigation history (`Alt+←` / `Alt+→`). |
+| **Drawing Documents** | `core.drawing` *(alias: `core.noteful`)* | Main Workspace | Multi-layer vector inking (pen, highlighter, shapes, eraser, pressure sensitivity & Wacom stylus barrel-button support), configurable paper templates, night mode, PDF import & page background annotation (uses `poppler-utils` when available), and active-recall Study Tapes (cover/reveal). |
+| **Visual Canvas** | `core.canvas` | Main Workspace | Infinite 2D whiteboard compatible with Obsidian JSON Canvas (`.canvas`) featuring cards, colors, and directional edges. |
+| **Knowledge Graph** | `core.graph` | Main Workspace | 2D force-directed physics graph with Barnes-Hut quadtree optimization, cursor-centered zoom/pan, node color-coding, hover tooltips, and click-to-open. |
+| **Daily Notes** | `core.daily` | Main Workspace | Calendar and day-by-day journal (`Daily/YYYY-MM-DD.md`) with template expansion (`{{date}}`, `{{date:FORMAT}}`, `{{title}}`) and day navigation. |
+| **Quick Note Capture** | `core.quick_note` | Main Workspace & Modal | Masonry card grid and floating Quick Capture modal (`Ctrl+Q`) that saves to `Quick Notes/` and logs backlinks into today's Daily Note. |
+| **Events Agenda** | `core.events` | Main Workspace | Calendar agenda powered by Markdown frontmatter (`type: event`, `date`, `start`, `end`, `location`) and embedded note event objects. |
+| **Connections & Backlinks** | `core.backlinks` | Right Side Panel | Live incoming backlinks with context snippets, outgoing links, and unresolved links with one-click note creation (`Ctrl+Shift+B`). |
+| **Emoji & Icon Picker** | `core.emoji` | Modal Overlay | Searchable, categorized emoji and color picker for notes and folders. |
 
 ---
 
-## Features
+## Shell & Themes
 
-### 1. Everything is a Plugin
-Brainwash is architected around a unified `MyBrainPlugin` trait managed by a central `PluginRegistry` and a decoupled `EventBus`:
-
-1. **File Explorer (`core.explorer`)** *(Left Side Panel)*:
-   - Hierarchical folder and note tree with instant real-time search filtering.
-   - Custom folder emojis, colored folder accents, and note deletion/renaming context menus.
-   - Drag-and-drop payload support for dragging notes into canvas or editor.
-2. **Markdown Notes & Tabs (`core.markdown`)** *(Main Workspace)*:
-   - Seamlessly toggle between **Edit Only**, **Split View**, and **Preview Only** (`Ctrl+E`).
-   - Multi-tab document bar with history navigation (`←` / `→`), `Ctrl+W` close tab, and `Ctrl+Tab` cycle.
-   - Interactive task checkboxes (`- [ ]` / `- [x]`): clicking a checkbox in preview mode toggles it in the Markdown file on disk.
-   - Bidirectional `[[Wiki Links]]` auto-completion popup that triggers as you type `[[`.
-   - Vault-wide link rewriting: renaming a note automatically updates all incoming `[[links]]` across every file.
-   - Auto-flushes any dirty buffers to disk when disabled or switched.
-3. **Connections & Backlinks (`core.backlinks`)** *(Right Side Panel)*:
-   - **Incoming Backlinks**: Inspect all notes that reference the active document, complete with context snippets.
-   - **Outgoing Links**: Lists all wiki-links referenced by the current document.
-   - **Unresolved Links**: Surfaces broken or pending references with one-click note creation.
-   - Housed in a dedicated, resizable right panel (`Ctrl+Shift+B` or top-bar button) for side-by-side editing.
-4. **Visual Canvas (`core.canvas`)** *(Main Workspace)*:
-   - Infinite 2D whiteboard fully compatible with Obsidian JSON Canvas format (`.canvas`).
-   - Cards, text nodes, colors, and interactive directional connections.
-   - Automatically activates when clicking any `.canvas` file in the File Explorer.
-5. **Interactive Knowledge Graph (`core.graph`)** *(Main Workspace)*:
-   - 2D force-directed physics graph visualizing connections across your entire vault.
-   - Color-coded nodes (Daily notes, Events, Quick notes, standard notes) with hover connection tooltips.
-   - Click any node to open that note directly in the Markdown editor.
-6. **Daily Notes Engine (`core.daily`)** *(Main Workspace)*:
-   - One dedicated note per calendar day (`Daily/YYYY-MM-DD.md`).
-   - Automatic template expansion supporting `{{date}}`, `{{date:FORMAT}}`, and `{{title}}`.
-   - Day-by-day timeline navigation (`← Previous Day` / `Next Day →`) and an instant `Today` jump button.
-7. **Quick Note Capture (`core.quick_note`)** *(Main Workspace & Modal)*:
-   - Google Keep-style masonry card grid for viewing and pinning fleeting thoughts.
-   - Floating quick capture modal (`Ctrl+Q`) to jot ideas down without losing your active context.
-   - Automatically saves into `Quick Notes/` and logs a timestamped bidirectional link into today's Daily Note.
-8. **Events Agenda (`core.events`)** *(Main Workspace)*:
-   - Events stored directly in Markdown frontmatter (`type: event`, `date`, `start`, `end`, `location`).
-   - Dedicated agenda view with color-coded dates, time badges, and direct note links.
-9. **Emoji & Icon Picker (`core.emoji`)** *(Modal Overlay)*:
-   - Searchable categorized emoji catalog with instant search filtering.
-   - Set custom icons and palette colors on folders and notes.
-
-### 2. Modern Shell & Navigation
-* **Permanent Left Ribbon Bar (`shell/ribbon.rs`)**:
-  - Always-visible vertical icon ribbon on the far left.
-  - Top stack: Quick view switches for enabled plugins with active indicator highlights.
-  - Clean & uncluttered: File-backed views (`core.markdown`, `core.canvas`) and the Connections panel are opened via files, shortcuts, and top-bar controls rather than cluttering the ribbon bar.
-  - Bottom stack: Quick access to Command Palette (`Ctrl+P`), Vault Switcher (`Ctrl+O`), and Settings / Plugin Manager (`Ctrl+,`).
-* **Collapsible Three-Pane Layout**:
-  - Left panel: File Explorer (`Ctrl+B`).
-  - Center panel: Main workspace (Markdown, Daily, Canvas, Graph, Events, Quick Notes) with fallback card.
-  - Right panel: Connections & Backlinks panel (`Ctrl+Shift+B` or header toggle).
-* **PhotoCraft Design System & Themes**:
-  - **Studio (Dark)** *(Default)*: Near-black `#141415` chrome, `#1A1A1C` cards, and Studio violet accents.
-  - **Studio (Light)**: Clean, low-glare `#F6F6F8` chrome with purple accents.
-  - **Pro (Charcoal)**: Flat charcoal panels with electric blue accents.
-  - **Solarized Dark**: Ethan Schoonover's classic base03/base02 palette.
-  - **Adwaita Dark**: GNOME libadwaita dark palette.
+- **Permanent Left Ribbon**: Instant switching across top-level workspaces, plus quick access to Command Palette (`Ctrl+P`), Vault Switcher (`Ctrl+O`), and Settings / runtime Module Manager (`Ctrl+,`).
+- **Collapsible Three-Pane Layout**: Resizable left explorer sidebar, central workspace, and right connections inspector.
+- **Built-in Themes**: `Studio (Dark)` *(default)*, `Studio (Light)`, `Pro (Charcoal)`, `Solarized Dark`, and `Adwaita Dark`.
 
 ---
 
@@ -87,99 +40,126 @@ Brainwash is architected around a unified `MyBrainPlugin` trait managed by a cen
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl + S` | Save current note |
-| `Ctrl + P` | Command Palette & fuzzy search |
-| `Ctrl + O` | Open / Switch Vault |
-| `Ctrl + N` | Create a new note |
-| `Ctrl + Q` | Quick Capture modal (fleeting thoughts) |
-| `Ctrl + B` or `Ctrl + \` | Toggle Left Sidebar (File Explorer) |
-| `Ctrl + Shift + B` | Toggle Right Panel (Connections & Backlinks) |
-| `Ctrl + E` | Toggle Markdown view mode (Edit / Preview / Split) |
-| `Ctrl + W` | Close current editor tab |
-| `Ctrl + Tab` | Cycle to next editor tab |
-| `Ctrl + ,` | Preferences & Plugin Manager |
-| `Ctrl + 1` | Switch to Markdown Notes workspace |
-| `Ctrl + 2` | Switch to Daily Notes workspace |
-| `Ctrl + 3` | Switch to Graph View workspace |
-| `Alt + ←` / `Alt + →` | Navigate note history backward / forward |
-| `Escape` | Close active modal, palette, or dialog |
-
----
-
-## Architecture & Codebase Layout
-
-The workspace cleanly separates domain logic from GUI code and plugin implementations:
-
-```text
-Brainwash/
-├── Cargo.toml               # Workspace configuration
-├── shell.nix                # NixOS / Linux environment with graphics libraries
-├── run.sh                   # One-click launcher script
-├── crates/
-│   ├── mybrain-core/        # Pure domain engine (zero GUI dependencies)
-│   │   ├── src/
-│   │   │   ├── lib.rs       # Crate re-exports
-│   │   │   ├── error.rs     # Error types
-│   │   │   ├── note.rs      # Note model & validated NoteId newtype
-│   │   │   ├── frontmatter.rs # YAML frontmatter parser & writer
-│   │   │   ├── links.rs     # [[Wiki link]] parser & autocompletion helper
-│   │   │   ├── index.rs     # Knowledge graph index (forward links, backlinks)
-│   │   │   ├── vault.rs     # Local filesystem vault (atomic writes, renames)
-│   │   │   ├── daily.rs     # Daily notes generator & template engine
-│   │   │   ├── quick.rs     # Quick capture engine & daily note logger
-│   │   │   ├── events.rs    # Event models and agenda store
-│   │   │   ├── canvas.rs    # Obsidian JSON Canvas data structures & serde
-│   │   │   ├── markdown.rs  # Markdown block/inline parser & task toggler
-│   │   │   ├── events_bus.rs# Decoupled AppEvent message bus
-│   │   │   └── settings.rs  # AppSettings with plugin enable states & configs
-│   │   └── tests/           # 45 domain unit tests
-│   │
-│   └── mybrain-app/         # Desktop application built with egui / eframe
-│       └── src/
-│           ├── main.rs      # Window setup, native options, shell bootstrap
-│           ├── theme.rs     # Design tokens, custom font loader, and palettes
-│           ├── shell/       # Core UI shell coordinator
-│           │   ├── app_shell.rs       # Central orchestrator (panels, events, shortcuts)
-│           │   ├── ribbon.rs          # Always-visible vertical icon ribbon bar
-│           │   ├── command_palette.rs # Fuzzy-search command runner
-│           │   ├── settings_modal.rs  # Settings & runtime Plugin Manager
-│           │   ├── vault_switcher.rs  # Recent vaults & vault switcher modal
-│           │   └── dialogs.rs         # Shared modals (New Note, Rename, New Folder)
-│           └── plugins/     # Self-contained feature plugins (MyBrainPlugin)
-│               ├── mod.rs             # Trait definition, PluginRegistry, PluginContext
-│               ├── explorer/          # File tree, search, folder actions (SidePanel)
-│               ├── markdown/          # Multi-tab editor & preview (MainWorkspace)
-│               ├── quick_note/        # Card grid & quick capture modal (MainWorkspace)
-│               ├── daily/             # Daily notes navigator (MainWorkspace)
-│               ├── canvas/            # 2D infinite visual canvas (MainWorkspace)
-│               ├── graph/             # 2D interactive knowledge graph (MainWorkspace)
-│               ├── events/            # Calendar agenda view (MainWorkspace)
-│               ├── backlinks/         # Connections & backlinks inspector (RightPanel)
-│               └── emoji/             # Emoji & color picker modal (ModalOverlay)
-```
+| `Ctrl+P` | Command Palette |
+| `Ctrl+O` | Switch / Open Vault |
+| `Ctrl+N` | Create New Note |
+| `Ctrl+,` | Preferences & Module Manager |
+| `Ctrl+Shift+R` | Reload Vault from Disk |
+| `Ctrl+B` or `Ctrl+\` | Toggle Left Sidebar (File Explorer) |
+| `Ctrl+Shift+B` | Toggle Right Panel (Connections & Backlinks) |
+| `Ctrl+1` | Markdown Notes workspace |
+| `Ctrl+2` | Daily Notes workspace |
+| `Ctrl+3` | Knowledge Graph workspace |
+| `Ctrl+4` | Drawing Documents workspace |
+| `Ctrl+Q` | Quick Capture modal |
+| `Ctrl+E` | Toggle Markdown view mode (Edit / Split / Preview) |
+| `Ctrl+S` | Save current note |
+| `Ctrl+W` | Close active editor tab |
+| `Ctrl+Tab` | Cycle editor tabs |
+| `Alt+←` / `Alt+→` | Navigate note history backward / forward |
+| `Escape` | Close active modal, palette, overlay, or dialog |
 
 ---
 
 ## Getting Started
 
-### Launch with `run.sh`
-```bash
-./run.sh
-```
-`run.sh` automatically detects NixOS / Linux environments and loads the required graphics (`libGL`), Wayland, and X11 libraries via `shell.nix`.
+### Prerequisites
 
-### Launch with Cargo
+- **Rust `1.88+`** (or **Nix / NixOS** using the provided `shell.nix`)
+- Runtime graphics libraries (`libGL`, Vulkan, Wayland / X11, fontconfig)
+- Optional: **`poppler-utils`** for PDF page inspection and rendering in Drawing Documents (included in `shell.nix`)
+
+### Run with `run.sh`
+
+`run.sh` automatically enters `nix-shell` when needed on NixOS / Linux:
+
 ```bash
-cargo run -p mybrain-app --bin brainwash
+./run.sh                         # Build release binary if missing, then launch
+./run.sh --build                 # Rebuild release binary and launch
+./run.sh --dev                   # Run debug build via cargo run
+./run.sh /path/to/vault          # Open a specific vault (positional arg)
+./run.sh --vault /path/to/vault  # Open a specific vault (--vault flag)
 ```
 
-### Run Tests
+### Linux Desktop Integration
+
+Install a release wrapper (`~/.local/bin/brainwash`) and desktop entry (`~/.local/share/applications/brainwash.desktop`):
+
 ```bash
-cargo test --workspace
+./install-desktop.sh
 ```
-All **57 automated tests** (45 in `mybrain-core` and 12 in `mybrain-app`) run in parallel and pass cleanly with zero warnings.
+
+### Development & Verification
+
+On NixOS, run Cargo commands inside `nix-shell`:
+
+```bash
+nix-shell --run "cargo test --workspace"
+nix-shell --run "cargo clippy --workspace --all-targets"
+nix-shell --run "cargo build -p mybrain-app --bin brainwash"
+```
+
+The workspace ships **90 automated tests** (`54` in `mybrain-core` and `36` in `mybrain-app`).
+
+---
+
+## Architecture & Custom Modules
+
+```text
+mybrain/
+├── Cargo.toml                  # Workspace config (unsafe_code = "forbid", clippy::all = "warn")
+├── shell.nix                   # NixOS dev shell with Rust, graphics libs, and poppler-utils
+├── run.sh                      # Fast launcher (--dev, --build, vault path args)
+├── install-desktop.sh          # Linux launcher & .desktop installer
+├── AGENTS.md                   # Canonical guidelines for coding agents
+├── GEMINI.md / CLAUDE.md       # Pointers to AGENTS.md
+├── docs/
+│   └── CUSTOM_MODULES.md       # Guide for authoring custom modules
+└── crates/
+    ├── mybrain-core/           # Pure domain engine (notes, links, index, vault, drawing, events, settings)
+    └── mybrain-app/            # Library (`mybrain_app`) + `brainwash` binary (Rune frontend)
+        └── src/
+            ├── lib.rs          # Library entry point & `run_app_with_modules` SDK hook
+            ├── main.rs         # Thin binary calling `mybrain_app::run_app()`
+            ├── theme/          # Design system (colors, tokens, icons, widgets)
+            ├── shell/          # Decoupled UI shell (app_shell/, ribbon, command_palette, settings_modal, dialogs, vault_switcher)
+            └── modules/        # Multi-file modules + standard API
+                ├── api.rs      # `Module` trait, manifest, commands, shortcuts, context
+                ├── registry.rs # Dynamic zero-`unsafe` `ModuleRegistry`
+                ├── sdk.rs      # Rune callback helpers (`bind_text_edit`, `on_module`, `on_module_ctx`)
+                ├── custom/     # Drop-in custom modules + `template.rs` reference
+                └── {explorer,markdown,drawing,canvas,graph,daily,quick_note,events,backlinks,emoji}/
+```
+
+### Extending Brainwash with Custom Modules
+
+You can add new views, side panels, vault file types, commands, shortcuts, overlays, and settings without modifying `AppShell`, `ModuleRegistry`, or `Explorer`:
+
+1. **Drop-in module inside this repo**: add your module under `crates/mybrain-app/src/modules/custom/<name>/` (see `template.rs`) and register it with one line in `register_custom_modules` (`crates/mybrain-app/src/modules/custom/mod.rs`).
+2. **External crate / binary**: depend on `mybrain-app`, import `mybrain_app::module_sdk::*`, and call:
+
+```rust
+use mybrain_app::module_sdk::*;
+
+fn main() {
+    mybrain_app::run_app_with_modules(|registry, settings| {
+        registry.register(MyModule::new(), settings);
+    });
+}
+```
+
+See [docs/CUSTOM_MODULES.md](docs/CUSTOM_MODULES.md) for the full API checklist and [AGENTS.md](AGENTS.md) for architecture rules.
 
 ---
 
 ## Vault Storage
-By default, notes and canvases are stored in `~/BrainwashVault/`. Because all files are stored as standard Markdown (`.md`) and JSON Canvas (`.canvas`) files, you can open, edit, sync, or git-track your vault with standard tools or Obsidian at any time without conversion.
+
+- **Default vault location**: `~/BrainwashVault/` (last opened vault is persisted in `~/.config/brainwash/last_vault.txt`).
+- **Per-vault settings**: `.mybrain/settings.json` (theme, enabled modules, module configs, pinned notes, folder icons/colors, open tabs).
+- **File formats**: standard `.md`, `.canvas`, and `.drawing`/`.noteful` files — fully portable across Git, sync tools, and Obsidian.
+
+---
+
+## License
+
+MIT

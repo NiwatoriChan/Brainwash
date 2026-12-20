@@ -1,134 +1,187 @@
-//! Vault switcher modal dialog.
+//! Vault switcher modal dialog (Rune declarative view).
 
 use std::path::PathBuf;
-use egui::{Color32, CornerRadius, Frame, Id, Margin, RichText, Stroke};
 
-use crate::plugins::PluginContext;
+use rune::{Cursor, El, TextEdit, col, el, icon, row, text, text_input};
+
+use crate::shell::AppShell;
 use crate::theme::{self, Tokens};
 
 pub struct VaultSwitcherState {
     pub is_open: bool,
-    pub input_path: String,
+    pub input_path: TextEdit,
 }
 
 impl Default for VaultSwitcherState {
     fn default() -> Self {
         Self {
             is_open: false,
-            input_path: String::new(),
+            input_path: TextEdit::new(""),
         }
     }
 }
 
-pub fn render_vault_switcher(
-    ctx_egui: &egui::Context,
-    switcher_state: &mut VaultSwitcherState,
-    ctx: &mut PluginContext,
-    switch_vault_req: &mut Option<PathBuf>,
-) {
-    if !switcher_state.is_open {
-        return;
+pub fn view_vault_switcher(shell: &AppShell, t: &Tokens) -> Option<El> {
+    if !shell.vault_switcher_state.is_open {
+        return None;
     }
 
-    let t = Tokens::get(ctx_egui);
-    let modal = egui::Modal::new(Id::unique("vault_switcher_modal"))
-        .backdrop_color(Color32::from_black_alpha(150))
-        .frame(theme::modal_frame(&t));
+    let current_path = shell.vault.root().display().to_string();
 
-    let mut should_close = false;
+    let header = row()
+        .w_full()
+        .center_y()
+        .child(
+            text("Vault Switcher")
+                .font(theme::ts_heading())
+                .color(t.text)
+                .grow(1.0),
+        )
+        .child(
+            theme::icon_button(t, &theme::ICON_CLOSE, 14.0, 26.0, t.text_dim, "Close")
+                .on_press(|s: &mut AppShell| {
+                    s.vault_switcher_state.is_open = false;
+                    s.vault_switcher_state.input_path.text.clear();
+                }),
+        );
 
-    let modal_resp = modal.show(ctx_egui, |ui| {
-        ui.set_width(480.0);
+    let current_card = row()
+        .w_full()
+        .padding(10.0)
+        .gap(8.0)
+        .center_y()
+        .radius(t.radius_sm)
+        .fill(t.field)
+        .border(1.0, t.field_border)
+        .child(icon(&theme::ICON_FOLDER, 14.0).color(t.accent_text))
+        .child(
+            text(current_path.clone())
+                .font(theme::ts_mono(12.0))
+                .color(t.text)
+                .grow(1.0)
+                .truncate(),
+        );
 
-        // Header
-        ui.horizontal(|ui| {
-            ui.heading(RichText::new("Vault Switcher").color(t.text).strong().size(17.0));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if theme::icon_close_button(ui, &t).clicked() {
-                    should_close = true;
+    let open_row = row()
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(
+            el().grow(1.0)
+                .min_w(0.0)
+                .h(32.0)
+                .px(10.0)
+                .center_y()
+                .radius(t.radius_sm)
+                .fill(t.field)
+                .border(1.0, t.field_border)
+                .child(
+                    text_input(&shell.vault_switcher_state.input_path, theme::ts_mono(12.5))
+                        .key("vault-path-input")
+                        .single_line()
+                        .w_full()
+                        .color(t.text)
+                        .placeholder("/path/to/notes/folder", t.text_faint)
+                        .label("Vault path")
+                        .on_edit(|s: &mut AppShell| &mut s.vault_switcher_state.input_path),
+                ),
+        )
+        .child(
+            theme::primary_button(t, "Open").on_press(|s: &mut AppShell| {
+                let raw = s.vault_switcher_state.input_path.text.trim().to_string();
+                if !raw.is_empty() {
+                    let _ = s.switch_vault(PathBuf::from(raw));
+                    s.vault_switcher_state.is_open = false;
+                    s.vault_switcher_state.input_path.text.clear();
                 }
-            });
-        });
+            }),
+        );
 
-        ui.add_space(8.0);
-        theme::bottom_hairline(ui, ui.max_rect(), &t);
-        ui.add_space(10.0);
+    let mut content = col()
+        .w_full()
+        .gap(12.0)
+        .child(header)
+        .child(theme::hairline_h(t))
+        .child(col().w_full().gap(6.0).child(theme::section_label(t, "Current Vault")).child(current_card))
+        .child(col().w_full().gap(6.0).child(theme::section_label(t, "Open Folder as Vault")).child(open_row));
 
-        // Current active vault
-        ui.label(RichText::new("CURRENT VAULT").color(t.text_faint).size(11.0).strong());
-        let current_path = ctx.vault.root().display().to_string();
-        Frame::NONE
-            .fill(t.field)
-            .corner_radius(CornerRadius::same(t.radius_sm as u8))
-            .stroke(Stroke::new(1.0, t.field_border))
-            .inner_margin(Margin::symmetric(10, 8))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("📁").size(14.0));
-                    ui.label(RichText::new(&current_path).color(t.text).monospace().size(12.0));
-                });
-            });
+    if !shell.settings.recent_vaults.is_empty() {
+        let mut recent_list = col()
+            .w_full()
+            .padding(6.0)
+            .gap(2.0)
+            .radius(t.radius)
+            .fill(t.dock)
+            .border(1.0, t.card_border);
 
-        ui.add_space(12.0);
+        for recent in &shell.settings.recent_vaults {
+            let is_current = recent == &current_path;
+            let folder_name = PathBuf::from(recent)
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| recent.clone());
+            let recent_owned = recent.clone();
 
-        // Open another vault path
-        ui.label(RichText::new("OPEN FOLDER AS VAULT").color(t.text_faint).size(11.0).strong());
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut switcher_state.input_path)
-                    .hint_text("/path/to/notes/folder")
-                    .desired_width(ui.available_width() - 80.0),
-            );
-            if ui
-                .add(
-                    egui::Button::new(RichText::new("Open").strong().color(Color32::WHITE))
-                        .fill(t.accent)
-                        .stroke(Stroke::NONE)
-                        .corner_radius(CornerRadius::same(t.radius_sm as u8)),
-                )
-                .clicked()
-            {
-                let input = switcher_state.input_path.trim();
-                if !input.is_empty() {
-                    *switch_vault_req = Some(PathBuf::from(input));
-                    should_close = true;
-                }
-            }
-        });
-
-        ui.add_space(14.0);
-
-        // Recent vaults list
-        if !ctx.settings.recent_vaults.is_empty() {
-            ui.label(RichText::new("RECENT VAULTS").color(t.text_faint).size(11.0).strong());
-            ui.add_space(4.0);
-
-            let card = theme::card_frame(&t, false).inner_margin(Margin::symmetric(8, 4));
-            card.show(ui, |ui| {
-                for recent in &ctx.settings.recent_vaults {
-                    let is_current = recent == &current_path;
-                    let folder_name = PathBuf::from(recent)
-                        .file_name()
-                        .map(|s| s.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| recent.clone());
-
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(if is_current { "✓" } else { "📁" }).color(if is_current { t.success } else { t.text_dim }));
-                        let btn = egui::Button::new(RichText::new(&folder_name).strong().color(if is_current { t.accent_text } else { t.text }))
-                            .frame(false);
-                        if ui.add(btn).clicked() && !is_current {
-                            *switch_vault_req = Some(PathBuf::from(recent));
-                            should_close = true;
+            recent_list = recent_list.child(
+                row()
+                    .w_full()
+                    .px(8.0)
+                    .h(30.0)
+                    .gap(8.0)
+                    .center_y()
+                    .radius(t.radius_sm)
+                    .hover(t.hover)
+                    .cursor(Cursor::Pointer)
+                    .child(
+                        icon(
+                            if is_current {
+                                &theme::ICON_CHECK
+                            } else {
+                                &theme::ICON_FOLDER
+                            },
+                            13.0,
+                        )
+                        .color(if is_current { t.success } else { t.text_dim }),
+                    )
+                    .child(
+                        text(folder_name)
+                            .font(theme::ts_body_bold())
+                            .color(if is_current { t.accent_text } else { t.text }),
+                    )
+                    .child(
+                        text(recent.clone())
+                            .font(theme::ts_small())
+                            .color(t.text_faint)
+                            .grow(1.0)
+                            .truncate(),
+                    )
+                    .on_press(move |s: &mut AppShell| {
+                        if !is_current {
+                            let _ = s.switch_vault(PathBuf::from(&recent_owned));
                         }
-                        ui.label(RichText::new(recent).color(t.text_faint).size(11.0));
-                    });
-                }
-            });
+                        s.vault_switcher_state.is_open = false;
+                        s.vault_switcher_state.input_path.text.clear();
+                    }),
+            );
         }
-    });
 
-    if modal_resp.should_close() || should_close {
-        switcher_state.is_open = false;
-        switcher_state.input_path.clear();
+        content = content.child(
+            col()
+                .w_full()
+                .gap(6.0)
+                .child(theme::section_label(t, "Recent Vaults"))
+                .child(recent_list),
+        );
     }
+
+    Some(theme::modal_overlay(
+        "vault-switcher-modal",
+        500.0,
+        t,
+        content,
+        |s: &mut AppShell| {
+            s.vault_switcher_state.is_open = false;
+            s.vault_switcher_state.input_path.text.clear();
+        },
+    ))
 }

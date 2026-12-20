@@ -1,11 +1,11 @@
-//! Settings modal dialog with General settings and dedicated Plugin Manager.
+//! Settings modal dialog with General settings and dedicated Plugin Manager (Rune).
 
-use std::path::Path;
+use mybrain_core::events_bus::AppEvent;
+use mybrain_core::settings::{ColorDef, default_color_palette};
+use rune::{Color, Cursor, El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text, text_input};
+use rune_kit::{Checkbox, Slider, Switch};
 
-use egui::{vec2, Color32, CornerRadius, Id, Margin, RichText, Sense, Stroke};
-use mybrain_core::settings::{default_color_palette, ColorDef};
-
-use crate::plugins::{PluginContext, PluginRegistry, PluginViewType};
+use crate::shell::AppShell;
 use crate::theme::{self, ThemeKind, Tokens};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,359 +16,581 @@ pub enum SettingsTab {
 
 pub struct SettingsModalState {
     pub active_tab: SettingsTab,
-    pub new_color_hex: String,
-    pub new_color_label: String,
+    pub new_color_hex: TextEdit,
+    pub new_color_label: TextEdit,
+    pub daily_folder_edit: TextEdit,
+    pub events_folder_edit: TextEdit,
 }
 
 impl Default for SettingsModalState {
     fn default() -> Self {
         Self {
             active_tab: SettingsTab::General,
-            new_color_hex: "#2d9cdb".into(),
-            new_color_label: String::new(),
+            new_color_hex: TextEdit::new("#2d9cdb"),
+            new_color_label: TextEdit::new(""),
+            daily_folder_edit: TextEdit::new("Daily"),
+            events_folder_edit: TextEdit::new("Events"),
         }
     }
 }
 
-pub fn render_settings_modal(
-    ctx_egui: &egui::Context,
-    modal_state: &mut SettingsModalState,
-    is_open: &mut bool,
-    registry: &mut PluginRegistry,
-    active_main: &mut Option<String>,
-    active_side: &mut Option<String>,
-    active_right: &mut Option<String>,
-    ctx: &mut PluginContext,
-    settings_path: &Path,
-) {
-    if !*is_open {
-        return;
+impl SettingsModalState {
+    pub fn sync_from_settings(&mut self, settings: &mybrain_core::settings::AppSettings) {
+        self.daily_folder_edit = TextEdit::new(settings.daily_folder.clone());
+        self.events_folder_edit = TextEdit::new(settings.events_folder.clone());
+    }
+}
+
+pub fn view_settings_modal(shell: &AppShell, t: &Tokens) -> Option<El> {
+    if !shell.show_settings_dialog {
+        return None;
     }
 
-    let t = Tokens::get(ctx_egui);
-    let modal = egui::Modal::new(Id::unique("settings_modal_dialog"))
-        .backdrop_color(Color32::from_black_alpha(150))
-        .frame(theme::modal_frame(&t));
+    let kit = t.to_kit();
 
-    let mut should_close = false;
-    let mut theme_changed = None;
-    let mut plugin_toggle_req: Option<(String, bool)> = None;
+    let header = row()
+        .w_full()
+        .center_y()
+        .child(
+            text("Preferences & Plugins")
+                .font(theme::ts_heading())
+                .color(t.text)
+                .grow(1.0),
+        )
+        .child(
+            theme::icon_button(t, &theme::ICON_CLOSE, 14.0, 26.0, t.text_dim, "Close").on_press(
+                |s: &mut AppShell| {
+                    s.show_settings_dialog = false;
+                },
+            ),
+        );
 
-    let modal_resp = modal.show(ctx_egui, |ui| {
-        ui.set_width(560.0);
+    let tab_btn = |key: &'static str, label: &'static str, tab: SettingsTab| {
+        let active = shell.settings_modal_state.active_tab == tab;
+        row()
+            .key(key)
+            .px(14.0)
+            .h(28.0)
+            .center()
+            .radius(t.radius_sm)
+            .fill(if active { t.card } else { Color::TRANSPARENT })
+            .border(
+                if active { 1.0 } else { 0.0 },
+                if active { t.card_border } else { Color::TRANSPARENT },
+            )
+            .hover(if active { t.card } else { t.hover })
+            .cursor(Cursor::Pointer)
+            .child(
+                text(label)
+                    .font(TextStyle::new(12.5, if active { 600.0 } else { 450.0 }))
+                    .color(if active { t.text } else { t.text_dim }),
+            )
+            .on_press(move |s: &mut AppShell| {
+                s.settings_modal_state.active_tab = tab;
+            })
+    };
 
-        // Header
-        ui.horizontal(|ui| {
-            ui.heading(RichText::new("Preferences & Plugins").color(t.text).strong().size(18.0));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if theme::icon_close_button(ui, &t).clicked() {
-                    should_close = true;
-                }
-            });
-        });
+    let tabs = row()
+        .padding(3.0)
+        .gap(4.0)
+        .radius(t.radius)
+        .fill(t.field)
+        .child(tab_btn(
+            "settings-tab-general",
+            "General & Appearance",
+            SettingsTab::General,
+        ))
+        .child(tab_btn(
+            "settings-tab-plugins",
+            "Plugins & Modules",
+            SettingsTab::Plugins,
+        ));
 
-        ui.add_space(8.0);
+    let body = match shell.settings_modal_state.active_tab {
+        SettingsTab::General => view_general_tab(shell, t, &kit),
+        SettingsTab::Plugins => view_plugins_tab(shell, t, &kit),
+    };
 
-        // Tab Switcher: General vs Plugins
-        ui.horizontal(|ui| {
-            if let Some(tab) = theme::segmented(
-                ui,
-                &t,
-                modal_state.active_tab,
-                &[
-                    (SettingsTab::General, "General & Appearance"),
-                    (SettingsTab::Plugins, "Plugins & Modules"),
-                ],
-            ) {
-                modal_state.active_tab = tab;
-            }
-        });
+    let scroll = col()
+        .key("settings-scroll")
+        .w_full()
+        .max_h(480.0)
+        .min_h(0.0)
+        .gap(12.0)
+        .scroll(ScrollSpec { stick_bottom: false })
+        .child(body);
 
-        ui.add_space(8.0);
-        theme::bottom_hairline(ui, ui.max_rect(), &t);
-        ui.add_space(10.0);
+    let content = col()
+        .w_full()
+        .gap(12.0)
+        .child(header)
+        .child(tabs)
+        .child(theme::hairline_h(t))
+        .child(scroll);
 
-        egui::ScrollArea::vertical().max_height(480.0).show(ui, |ui| {
-            match modal_state.active_tab {
-                SettingsTab::General => {
-                    // Section 1: Appearance & Theme
-                    theme::section_label(ui, &t, "Appearance");
-                    ui.add_space(4.0);
+    Some(theme::modal_overlay(
+        "settings-modal",
+        590.0,
+        t,
+        content,
+        |s: &mut AppShell| {
+            s.show_settings_dialog = false;
+        },
+    ))
+}
 
-                    let card = theme::card_frame(&t, false).inner_margin(Margin::symmetric(14, 10));
-                    card.show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("Color Theme").color(t.text).size(13.0));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                egui::ComboBox::from_id_salt("settings_theme_picker")
-                                    .selected_text(ctx.theme_kind.label())
-                                    .show_ui(ui, |ui| {
-                                        for kind in ThemeKind::ALL {
-                                            if ui.selectable_label(*ctx.theme_kind == kind, kind.label()).clicked() {
-                                                theme_changed = Some(kind);
-                                            }
-                                        }
-                                    });
-                            });
-                        });
+fn card(t: &Tokens) -> El {
+    col()
+        .w_full()
+        .padding(12.0)
+        .gap(10.0)
+        .radius(t.radius)
+        .fill(t.dock)
+        .border(1.0, t.card_border)
+}
 
-                        ui.add_space(8.0);
-
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("UI Scaling").color(t.text).size(13.0));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                let mut scale = ctx.settings.ui_scale;
-                                if ui.add(egui::Slider::new(&mut scale, 0.80..=1.40).step_by(0.05).custom_formatter(|n, _| format!("{:.0}%", n * 100.0))).changed() {
-                                    ctx.settings.ui_scale = scale;
-                                    ctx_egui.set_zoom_factor(scale);
-                                    let _ = ctx.settings.save_to_file(settings_path);
-                                }
-                            });
-                        });
+fn view_general_tab(shell: &AppShell, t: &Tokens, kit: &rune_kit::Kit) -> El {
+    // 1. Appearance & Theme
+    let mut theme_chips = row().gap(6.0).flex_wrap();
+    for kind in ThemeKind::ALL {
+        let active = shell.theme_kind == kind;
+        theme_chips = theme_chips.child(
+            row()
+                .key(format!("theme-chip-{kind}"))
+                .px(10.0)
+                .h(26.0)
+                .center()
+                .radius(t.radius_sm)
+                .fill(if active { t.accent_soft } else { t.field })
+                .border(1.0, if active { t.accent } else { t.field_border })
+                .hover(t.hover)
+                .cursor(Cursor::Pointer)
+                .child(
+                    text(kind.label())
+                        .font(TextStyle::new(11.5, if active { 600.0 } else { 450.0 }))
+                        .color(if active { t.accent_text } else { t.text }),
+                )
+                .on_press(move |s: &mut AppShell, tx: &mut Tx| {
+                    s.theme_kind = kind;
+                    s.settings.theme = kind.to_string();
+                    let _ = s.settings.save_to_file(&s.settings_path);
+                    tx.set_color_scheme(if kind.is_dark() {
+                        rune::ColorScheme::Dark
+                    } else {
+                        rune::ColorScheme::Light
                     });
+                }),
+        );
+    }
 
-                    ui.add_space(12.0);
+    let scale_norm = ((shell.settings.ui_scale - 0.80) / (1.40 - 0.80)).clamp(0.0, 1.0);
+    let font_norm = ((shell.settings.editor_font_size - 11.0) / (22.0 - 11.0)).clamp(0.0, 1.0);
+    let delay_norm = ((shell.settings.autosave_delay_secs - 0.5) / (10.0 - 0.5)).clamp(0.0, 1.0);
 
-                    // Section 2: Typography & Fonts
-                    theme::section_label(ui, &t, "Typography");
-                    ui.add_space(4.0);
+    let appearance_card = card(t)
+        .child(
+            col()
+                .w_full()
+                .gap(6.0)
+                .child(text("Color Theme").font(theme::ts_body()).color(t.text))
+                .child(theme_chips),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .center_y()
+                .child(text("UI Scaling").font(theme::ts_body()).color(t.text).w(120.0))
+                .child(
+                    el().grow(1.0).min_w(0.0).child(
+                        Slider::new("ui-scale", scale_norm)
+                            .fill()
+                            .on_change(|s: &mut AppShell, v: f32, _done: bool| {
+                                let scaled = (0.80 + v * 0.60).clamp(0.80, 1.40);
+                                s.settings.ui_scale = (scaled * 20.0).round() / 20.0;
+                                let _ = s.settings.save_to_file(&s.settings_path);
+                            })
+                            .build(kit)
+                            .label("UI Scaling"),
+                    ),
+                )
+                .child(
+                    text(format!("{:.0}%", shell.settings.ui_scale * 100.0))
+                        .font(theme::ts_mono(11.5))
+                        .color(t.text_dim)
+                        .w(44.0),
+                ),
+        );
 
-                    let card = theme::card_frame(&t, false).inner_margin(Margin::symmetric(14, 10));
-                    card.show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("Editor Font Size").color(t.text).size(13.0));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                let mut size = ctx.settings.editor_font_size;
-                                if ui.add(egui::Slider::new(&mut size, 11.0..=22.0).step_by(1.0).suffix(" px")).changed() {
-                                    ctx.settings.editor_font_size = size;
-                                    let _ = ctx.settings.save_to_file(settings_path);
-                                }
-                            });
-                        });
+    // 2. Typography
+    let fonts = ["System", "DejaVu Sans", "Noto Sans", "Unifont"];
+    let mut font_chips = row().gap(6.0).flex_wrap();
+    for fam in fonts {
+        let active = shell.settings.font_family == fam;
+        font_chips = font_chips.child(
+            row()
+                .key(format!("font-chip-{fam}"))
+                .px(10.0)
+                .h(24.0)
+                .center()
+                .radius(t.radius_sm)
+                .fill(if active { t.accent_soft } else { t.field })
+                .border(1.0, if active { t.accent } else { t.field_border })
+                .hover(t.hover)
+                .cursor(Cursor::Pointer)
+                .child(
+                    text(fam)
+                        .font(TextStyle::new(11.5, if active { 600.0 } else { 450.0 }))
+                        .color(if active { t.accent_text } else { t.text }),
+                )
+                .on_press(move |s: &mut AppShell, tx: &mut Tx| {
+                    s.settings.font_family = fam.to_string();
+                    let sans = if fam == "System" {
+                        "Inter".to_string()
+                    } else {
+                        format!("\"{fam}\", Inter")
+                    };
+                    tx.set_font_families(sans, "ui-monospace".to_string());
+                    let _ = s.settings.save_to_file(&s.settings_path);
+                }),
+        );
+    }
 
-                        ui.add_space(8.0);
+    let typography_card = card(t)
+        .child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .center_y()
+                .child(
+                    text("Editor Font Size")
+                        .font(theme::ts_body())
+                        .color(t.text)
+                        .w(120.0),
+                )
+                .child(
+                    el().grow(1.0).min_w(0.0).child(
+                        Slider::new("editor-font-size", font_norm)
+                            .fill()
+                            .on_change(|s: &mut AppShell, v: f32, _done: bool| {
+                                s.settings.editor_font_size = (11.0 + v * 11.0).round().clamp(11.0, 22.0);
+                                let _ = s.settings.save_to_file(&s.settings_path);
+                            })
+                            .build(kit)
+                            .label("Editor Font Size"),
+                    ),
+                )
+                .child(
+                    text(format!("{:.0} px", shell.settings.editor_font_size))
+                        .font(theme::ts_mono(11.5))
+                        .color(t.text_dim)
+                        .w(44.0),
+                ),
+        )
+        .child(
+            col()
+                .w_full()
+                .gap(6.0)
+                .child(text("Font Family").font(theme::ts_body()).color(t.text))
+                .child(font_chips),
+        );
 
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("Font Family").color(t.text).size(13.0));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                let fonts = ["System Default", "DejaVu Sans", "Noto Sans", "Unifont"];
-                                egui::ComboBox::from_id_salt("settings_font_picker")
-                                    .selected_text(&ctx.settings.font_family)
-                                    .show_ui(ui, |ui| {
-                                        for f in fonts {
-                                            if ui.selectable_label(ctx.settings.font_family == f, f).clicked() {
-                                                ctx.settings.font_family = f.to_owned();
-                                                let _ = ctx.settings.save_to_file(settings_path);
-                                            }
-                                        }
-                                    });
-                            });
-                        });
-                    });
+    // 3. Saving
+    let saving_card = card(t)
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    Checkbox::new(shell.settings.autosave_enabled)
+                        .label("Auto-save notes while editing")
+                        .on_toggle(|s: &mut AppShell| {
+                            s.settings.autosave_enabled = !s.settings.autosave_enabled;
+                            let _ = s.settings.save_to_file(&s.settings_path);
+                        })
+                        .build(kit),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .center_y()
+                .child(
+                    text("Auto-save delay")
+                        .font(theme::ts_body())
+                        .color(t.text)
+                        .w(120.0),
+                )
+                .child(
+                    el().grow(1.0).min_w(0.0).child(
+                        Slider::new("autosave-delay", delay_norm)
+                            .fill()
+                            .on_change(|s: &mut AppShell, v: f32, _done: bool| {
+                                let d = 0.5 + v * 9.5;
+                                s.settings.autosave_delay_secs = (d * 2.0).round() / 2.0;
+                                let _ = s.settings.save_to_file(&s.settings_path);
+                            })
+                            .build(kit)
+                            .label("Auto-save delay"),
+                    ),
+                )
+                .child(
+                    text(format!("{:.1} s", shell.settings.autosave_delay_secs))
+                        .font(theme::ts_mono(11.5))
+                        .color(t.text_dim)
+                        .w(44.0),
+                ),
+        );
 
-                    ui.add_space(12.0);
-
-                    // Section 3: Favorite Color Palette
-                    theme::section_label(ui, &t, "Favorite Colors Palette");
-                    ui.add_space(4.0);
-
-                    let palette_card = theme::card_frame(&t, false).inner_margin(Margin::symmetric(14, 10));
-                    palette_card.show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("Colors available across Quick Notes, Sidebar & Emojis").color(t.text_dim).size(12.0));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if theme::ghost_button(ui, &t, RichText::new("Reset Defaults").size(11.5).color(t.text_dim)).clicked() {
-                                    ctx.settings.color_palette = default_color_palette();
-                                    let _ = ctx.settings.save_to_file(settings_path);
-                                }
-                            });
-                        });
-
-                        ui.add_space(8.0);
-
-                        let mut to_remove = None;
-                        for (idx, color_def) in ctx.settings.color_palette.iter().enumerate() {
-                            let col = theme::parse_hex_color(&color_def.hex).unwrap_or(t.text_dim);
-                            ui.horizontal(|ui| {
-                                let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
-                                ui.painter().circle_filled(rect.center(), 7.0, col);
-                                ui.painter().circle_stroke(rect.center(), 8.0, Stroke::new(1.0, t.field_border));
-
-                                ui.add_space(4.0);
-                                ui.label(RichText::new(&color_def.label).size(12.5).color(t.text));
-                                ui.label(RichText::new(&color_def.hex).size(11.0).monospace().color(t.text_faint));
-
-                                if color_def.name != "default" {
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        if theme::ghost_button(ui, &t, RichText::new("×").size(13.0).color(t.text_faint)).clicked() {
-                                            to_remove = Some(idx);
-                                        }
-                                    });
-                                }
-                            });
-                            ui.add_space(2.0);
-                        }
-
-                        if let Some(idx) = to_remove {
-                            ctx.settings.color_palette.remove(idx);
-                            let _ = ctx.settings.save_to_file(settings_path);
-                        }
-
-                        ui.add_space(8.0);
-                        ui.separator();
-                        ui.add_space(6.0);
-
-                        ui.label(RichText::new("Add Color to Favorites:").size(12.0).color(t.text_dim));
-                        ui.add_space(4.0);
-                        ui.horizontal(|ui| {
-                            let preview_col = theme::parse_hex_color(&modal_state.new_color_hex).unwrap_or(t.accent);
-                            let (rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-                            ui.painter().circle_filled(rect.center(), 8.0, preview_col);
-                            ui.painter().circle_stroke(rect.center(), 9.0, Stroke::new(1.0, t.field_border));
-
-                            ui.add_space(2.0);
-                            ui.add(egui::TextEdit::singleline(&mut modal_state.new_color_hex).hint_text("#RRGGBB").desired_width(75.0));
-                            ui.add(egui::TextEdit::singleline(&mut modal_state.new_color_label).hint_text("Label (e.g. Amber)").desired_width(120.0));
-
-                            let can_add = theme::parse_hex_color(&modal_state.new_color_hex).is_some();
-                            if ui.add_enabled(
-                                can_add,
-                                egui::Button::new(RichText::new("+ Add").size(11.5).color(Color32::WHITE))
-                                    .fill(t.accent)
-                                    .stroke(Stroke::NONE)
-                                    .corner_radius(CornerRadius::same(t.radius_sm as u8)),
-                            ).clicked() {
-                                let hex = if modal_state.new_color_hex.starts_with('#') {
-                                    modal_state.new_color_hex.trim().to_string()
-                                } else {
-                                    format!("#{}", modal_state.new_color_hex.trim())
-                                };
-                                let label = if modal_state.new_color_label.trim().is_empty() {
-                                    hex.clone()
-                                } else {
-                                    modal_state.new_color_label.trim().to_string()
-                                };
-                                let name = label.to_lowercase().replace(' ', "-");
-                                ctx.settings.color_palette.push(ColorDef { name, label, hex });
-                                modal_state.new_color_label.clear();
-                                let _ = ctx.settings.save_to_file(settings_path);
+    // 4. Favorite Colors Palette
+    let mut palette_row = row().w_full().gap(6.0).flex_wrap();
+    for (idx, cdef) in shell.settings.effective_color_palette().iter().enumerate() {
+        let swatch = theme::parse_hex_color(&cdef.hex).unwrap_or(t.text_dim);
+        palette_row = palette_row.child(
+            row()
+                .key(format!("pal-{idx}"))
+                .px(6.0)
+                .h(24.0)
+                .gap(5.0)
+                .center_y()
+                .radius(12.0)
+                .fill(t.field)
+                .border(1.0, t.field_border)
+                .child(el().size(10.0, 10.0).radius(5.0).fill(swatch))
+                .child(text(cdef.label.clone()).font(theme::ts_small()).color(t.text))
+                .child(
+                    text("×")
+                        .font(theme::ts_small())
+                        .color(t.text_faint)
+                        .cursor(Cursor::Pointer)
+                        .on_press(move |s: &mut AppShell| {
+                            if idx < s.settings.color_palette.len() && s.settings.color_palette.len() > 1 {
+                                s.settings.color_palette.remove(idx);
+                                let _ = s.settings.save_to_file(&s.settings_path);
                             }
-                        });
-                    });
+                        }),
+                ),
+        );
+    }
 
-                    ui.add_space(12.0);
-
-                    // Section 4: Vault & Folders
-                    theme::section_label(ui, &t, "Vault & Folders");
-                    ui.add_space(4.0);
-
-                    let card = theme::card_frame(&t, false).inner_margin(Margin::symmetric(14, 10));
-                    card.show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("Daily Notes Folder").color(t.text).size(13.0));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.add(egui::TextEdit::singleline(&mut ctx.settings.daily_folder).desired_width(140.0)).changed() {
-                                    let _ = ctx.settings.save_to_file(settings_path);
-                                }
-                            });
-                        });
-
-                        ui.add_space(8.0);
-
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("Events Folder").color(t.text).size(13.0));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.add(egui::TextEdit::singleline(&mut ctx.settings.events_folder).desired_width(140.0)).changed() {
-                                    let _ = ctx.settings.save_to_file(settings_path);
-                                }
-                            });
-                        });
-                    });
+    let add_color_row = row()
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(
+            el().w(96.0)
+                .h(28.0)
+                .px(8.0)
+                .center_y()
+                .radius(t.radius_sm)
+                .fill(t.field)
+                .border(1.0, t.field_border)
+                .child(
+                    text_input(&shell.settings_modal_state.new_color_hex, theme::ts_mono(11.5))
+                        .key("new-color-hex")
+                        .single_line()
+                        .w_full()
+                        .color(t.text)
+                        .placeholder("#2d9cdb", t.text_faint)
+                        .label("Hex color")
+                        .on_edit(|s: &mut AppShell| &mut s.settings_modal_state.new_color_hex),
+                ),
+        )
+        .child(
+            el().grow(1.0)
+                .min_w(0.0)
+                .h(28.0)
+                .px(8.0)
+                .center_y()
+                .radius(t.radius_sm)
+                .fill(t.field)
+                .border(1.0, t.field_border)
+                .child(
+                    text_input(&shell.settings_modal_state.new_color_label, theme::ts_body())
+                        .key("new-color-label")
+                        .single_line()
+                        .w_full()
+                        .color(t.text)
+                        .placeholder("Label (e.g. Ocean)", t.text_faint)
+                        .label("Color label")
+                        .on_edit(|s: &mut AppShell| &mut s.settings_modal_state.new_color_label),
+                ),
+        )
+        .child(
+            theme::primary_button(t, "Add").on_press(|s: &mut AppShell| {
+                let hex = s.settings_modal_state.new_color_hex.text.trim().to_string();
+                if theme::parse_hex_color(&hex).is_some() {
+                    let lbl = s.settings_modal_state.new_color_label.text.trim().to_string();
+                    let label = if lbl.is_empty() { hex.clone() } else { lbl };
+                    let name = label.to_lowercase().replace(' ', "_");
+                    s.settings.color_palette.push(ColorDef { name, label, hex });
+                    s.settings_modal_state.new_color_label.text.clear();
+                    let _ = s.settings.save_to_file(&s.settings_path);
                 }
+            }),
+        )
+        .child(
+            theme::secondary_button(t, "Reset").on_press(|s: &mut AppShell| {
+                s.settings.color_palette = default_color_palette();
+                let _ = s.settings.save_to_file(&s.settings_path);
+            }),
+        );
 
-                SettingsTab::Plugins => {
-                    // DEDICATED PLUGINS SECTION
-                    theme::section_label(ui, &t, "Installed Feature Plugins");
-                    ui.add_space(2.0);
-                    ui.label(RichText::new("Dynamically enable or disable built-in features at runtime without restarting.").color(t.text_dim).size(12.0));
-                    ui.add_space(8.0);
+    let palette_card = card(t).child(palette_row).child(add_color_row);
 
-                    let plugins = registry.plugins_info();
-                    for info in plugins {
-                        let card = theme::card_frame(&t, info.enabled).inner_margin(Margin::same(12));
-                        card.show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.vertical(|ui| {
-                                    ui.horizontal(|ui| {
-                                        ui.label(RichText::new(info.name).strong().size(14.0).color(t.text));
-                                        let type_str = match info.view_type {
-                                            PluginViewType::MainWorkspace => "Main Workspace",
-                                            PluginViewType::SidePanel => "Side Panel",
-                                            PluginViewType::RightPanel => "Right Panel",
-                                            PluginViewType::ModalOverlay => "Modal Dialog",
-                                            PluginViewType::Background => "Background",
-                                        };
-                                        theme::pill(ui, type_str, t.text_faint, t.field);
-                                        ui.label(RichText::new(format!("({})", info.id)).color(t.text_faint).size(10.5));
-                                    });
-                                    ui.add_space(2.0);
-                                    ui.label(RichText::new(info.description).color(t.text_dim).size(12.0));
-                                });
-
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    let btn_text = if info.enabled { "Enabled ●" } else { "Disabled ○" };
-                                    let btn_color = if info.enabled { t.success } else { t.text_faint };
-                                    let btn_bg = if info.enabled { t.success.gamma_multiply(0.15) } else { t.field };
-
-                                    let toggle_btn = egui::Button::new(
-                                        RichText::new(btn_text).color(btn_color).strong().size(12.0),
-                                    )
-                                    .fill(btn_bg)
-                                    .stroke(Stroke::new(1.0, if info.enabled { t.success } else { t.field_border }))
-                                    .corner_radius(CornerRadius::same(t.radius_sm as u8));
-
-                                    if ui.add(toggle_btn).clicked() {
-                                        plugin_toggle_req = Some((info.id.to_string(), !info.enabled));
-                                    }
-                                });
-                            });
-                        });
-                        ui.add_space(6.0);
+    // 5. Folders
+    let folders_card = card(t)
+        .child(
+            row()
+                .w_full()
+                .gap(10.0)
+                .center_y()
+                .child(text("Daily Notes Folder").font(theme::ts_body()).color(t.text).w(140.0))
+                .child(
+                    el().grow(1.0)
+                        .min_w(0.0)
+                        .h(28.0)
+                        .px(8.0)
+                        .center_y()
+                        .radius(t.radius_sm)
+                        .fill(t.field)
+                        .border(1.0, t.field_border)
+                        .child(
+                            text_input(&shell.settings_modal_state.daily_folder_edit, theme::ts_mono(12.0))
+                                .key("settings-daily-folder")
+                                .single_line()
+                                .w_full()
+                                .color(t.text)
+                                .label("Daily folder")
+                                .on_edit(|s: &mut AppShell| &mut s.settings_modal_state.daily_folder_edit),
+                        ),
+                ),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(10.0)
+                .center_y()
+                .child(text("Events Folder").font(theme::ts_body()).color(t.text).w(140.0))
+                .child(
+                    el().grow(1.0)
+                        .min_w(0.0)
+                        .h(28.0)
+                        .px(8.0)
+                        .center_y()
+                        .radius(t.radius_sm)
+                        .fill(t.field)
+                        .border(1.0, t.field_border)
+                        .child(
+                            text_input(&shell.settings_modal_state.events_folder_edit, theme::ts_mono(12.0))
+                                .key("settings-events-folder")
+                                .single_line()
+                                .w_full()
+                                .color(t.text)
+                                .label("Events folder")
+                                .on_edit(|s: &mut AppShell| &mut s.settings_modal_state.events_folder_edit),
+                        ),
+                ),
+        )
+        .child(
+            row().w_full().justify_end().child(
+                theme::secondary_button(t, "Apply Folders").on_press(|s: &mut AppShell| {
+                    let daily = s.settings_modal_state.daily_folder_edit.text.trim().to_string();
+                    let events = s.settings_modal_state.events_folder_edit.text.trim().to_string();
+                    if !daily.is_empty() {
+                        s.settings.daily_folder = daily;
                     }
-                }
-            }
-        });
-    });
+                    if !events.is_empty() {
+                        s.settings.events_folder = events;
+                    }
+                    s.event_bus.emit(AppEvent::SaveSettings);
+                    s.process_events();
+                    s.set_status("Updated vault folders");
+                }),
+            ),
+        );
 
-    if let Some(kind) = theme_changed {
-        *ctx.theme_kind = kind;
-        ctx.settings.theme = kind.to_string();
-        theme::apply_theme(ctx_egui, kind);
-        let _ = ctx.settings.save_to_file(settings_path);
-    }
+    col()
+        .w_full()
+        .gap(10.0)
+        .child(theme::section_label(t, "Appearance"))
+        .child(appearance_card)
+        .child(theme::section_label(t, "Typography"))
+        .child(typography_card)
+        .child(theme::section_label(t, "Saving"))
+        .child(saving_card)
+        .child(theme::section_label(t, "Favorite Colors Palette"))
+        .child(palette_card)
+        .child(theme::section_label(t, "Vault Folders"))
+        .child(folders_card)
+}
 
-    if let Some((id, new_state)) = plugin_toggle_req {
-        if new_state {
-            registry.enable_plugin(&id, ctx);
-            ctx.toast(format!("Enabled plugin: {id}"));
-        } else {
-            registry.disable_plugin(&id, ctx);
-            // If the disabled plugin was currently active, clear or fall back!
-            if active_main.as_deref() == Some(&id) {
-                *active_main = None;
-            }
-            if active_side.as_deref() == Some(&id) {
-                *active_side = None;
-            }
-            if active_right.as_deref() == Some(&id) {
-                *active_right = None;
-            }
-            ctx.toast(format!("Disabled plugin: {id}"));
-        }
-        let _ = ctx.settings.save_to_file(settings_path);
+fn view_plugins_tab(shell: &AppShell, t: &Tokens, kit: &rune_kit::Kit) -> El {
+    let mut list = col().w_full().gap(8.0);
+    for info in shell.modules.modules_info() {
+        let module_id = info.id;
+        let next_enabled = !info.enabled;
+        let custom_settings = shell.modules.view_settings_for(module_id, shell, t);
+        list = list.child(
+            col()
+                .key(format!("plugin-row-{module_id}"))
+                .w_full()
+                .padding(12.0)
+                .gap(8.0)
+                .radius(t.radius)
+                .fill(t.dock)
+                .border(1.0, t.card_border)
+                .child(
+                    row()
+                        .w_full()
+                        .gap(12.0)
+                        .center_y()
+                        .child(
+                            col()
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .gap(3.0)
+                                .child(
+                                    row()
+                                        .gap(8.0)
+                                        .center_y()
+                                        .child(
+                                            text(info.name)
+                                                .font(theme::ts_body_bold())
+                                                .color(t.text),
+                                        )
+                                        .child(theme::pill(
+                                            t,
+                                            info.view_type.badge(),
+                                            t.field,
+                                            t.text_dim,
+                                        ))
+                                        .child(
+                                            text(format!("{} · v{}", info.id, info.version))
+                                                .font(theme::ts_mono(10.5))
+                                                .color(t.text_faint),
+                                        ),
+                                )
+                                .child(
+                                    text(info.description)
+                                        .font(theme::ts_small())
+                                        .color(t.text_dim)
+                                        .wrap(),
+                                ),
+                        )
+                        .child(
+                            Switch::new(info.enabled)
+                                .label(format!("Enable {}", info.name))
+                                .on_toggle(move |s: &mut AppShell| {
+                                    s.toggle_module_enabled(module_id, next_enabled);
+                                })
+                                .build(kit),
+                        ),
+                )
+                .children(custom_settings),
+        );
     }
-
-    if modal_resp.should_close() || should_close {
-        *is_open = false;
-    }
+    list
 }

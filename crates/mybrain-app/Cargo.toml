@@ -1,10 +1,14 @@
 [package]
 name = "mybrain-app"
-description = "egui desktop front-end for Brainwash."
+description = "Rune desktop front-end for Brainwash."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+
+[lib]
+name = "mybrain_app"
+path = "src/lib.rs"
 
 [[bin]]
 name = "brainwash"
@@ -15,13 +19,12 @@ mybrain-core.workspace = true
 chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-eframe.workspace = true
-egui.workspace = true
+rune.workspace = true
+rune-kit.workspace = true
 image.workspace = true
 log.workspace = true
 env_logger.workspace = true
 dirs.workspace = true
-arboard.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -37,8 +37,16 @@ pub enum AppEvent {
     RequestOpenDrawing(String),
     /// Request to open a Noteful / Drawing notebook file (alias).
     RequestOpenNoteful(String),
+    /// Request to open a non-Markdown vault file handled by a registered module.
+    RequestOpenFile(String),
     /// Request to show the new note dialog, optionally targeting a folder.
     RequestNewNote(Option<String>),
+    /// Flush any dirty buffers to disk immediately (exit, vault switch, reload).
+    FlushPendingSaves,
+    /// Notify plugins that the vault has been reloaded from disk.
+    VaultReloaded,
+    /// Persist application settings to disk.
+    SaveSettings,
 }
 
 /// A decoupled FIFO event bus allowing plugins and shell to communicate without direct references.
