@@ -49,5 +49,5 @@ These rules are mandatory for every coding agent working in this repository.
 
 ## 6. Backward Compatibility
 - Preserve `AppSettings` JSON field names (`enabled_plugins`, `plugin_configs`, `daily_folder`, `events_folder`, etc.).
-- Preserve all canonical built-in module IDs (`core.explorer`, `core.markdown`, `core.quick_note`, `core.daily`, `core.canvas`, `core.drawing`, `core.graph`, `core.events`, `core.backlinks`, `core.emoji`) and legacy aliases (`core.noteful` -> `core.drawing`).
+- Preserve all canonical built-in module IDs (`core.explorer`, `core.markdown`, `core.quick_note`, `core.daily`, `core.canvas`, `core.drawing`, `core.graph`, `core.events`, `core.html_reader`, `core.backlinks`, `core.emoji`) and legacy aliases (`core.noteful` -> `core.drawing`).
 - Preserve existing Rune element keys (`shell-*`, `ribbon-core.*`, `daily-scroll`, `graph-canvas`, `drawing-stage`, `quick-scroll`, `events-scroll`, etc.) used by headless UI tests.

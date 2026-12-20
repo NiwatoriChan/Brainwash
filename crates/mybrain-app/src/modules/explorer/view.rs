@@ -19,6 +19,11 @@ impl ExplorerModule {
     pub(super) fn render_side_panel(&self, shell: &AppShell, t: &Tokens) -> El {
         let handlers = shell.modules.enabled_file_handlers();
 
+        let menu_open_here = shell.dialogs_state.new_file_menu.as_ref().is_some_and(|st| {
+            st.anchor == crate::shell::new_file_menu::NewFileMenuAnchor::ExplorerHeader
+                && st.folder.is_none()
+        });
+
         let mut header = row()
             .w_full()
             .h(34.0)
@@ -32,29 +37,30 @@ impl ExplorerModule {
                     .grow(1.0),
             )
             .child(
-                theme::icon_button(t, &theme::ICON_PLUS, 13.0, 24.0, t.text_dim, "New note (Ctrl+N)")
-                    .on_press(|s: &mut AppShell| {
-                        s.dialogs_state.new_note_folder = None;
-                        s.dialogs_state.show_new_note = true;
-                        s.dialogs_state.new_note_title.focused = true;
-                    }),
+                theme::icon_button(
+                    t,
+                    &theme::ICON_PLUS,
+                    13.0,
+                    24.0,
+                    if menu_open_here {
+                        t.accent_text
+                    } else {
+                        t.text_dim
+                    },
+                    "New file…",
+                )
+                .key("explorer-new-btn")
+                .on_press(|s: &mut AppShell| {
+                    if let Some(m) = s.module_mut::<Self>() {
+                        m.context_menu = None;
+                    }
+                    crate::shell::new_file_menu::open_or_toggle(
+                        s,
+                        crate::shell::new_file_menu::NewFileMenuAnchor::ExplorerHeader,
+                        None,
+                    );
+                }),
             );
-
-        for (module_id, handler) in &handlers {
-            if let (Some(cmd_id), Some(tooltip)) =
-                (handler.header_create_command, handler.header_create_tooltip)
-            {
-                let mod_id = *module_id;
-                let ic = handler.icon.resolve();
-                header = header.child(
-                    theme::icon_button(t, ic, 13.0, 24.0, t.text_dim, tooltip).on_press(
-                        move |s: &mut AppShell| {
-                            s.execute_module_command(mod_id, cmd_id);
-                        },
-                    ),
-                );
-            }
-        }
 
         header = header
             .child(

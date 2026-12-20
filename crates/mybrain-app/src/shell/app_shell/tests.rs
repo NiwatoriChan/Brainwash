@@ -325,3 +325,106 @@ fn test_custom_module_full_sdk_lifecycle() {
         "My Notes"
     );
 }
+
+#[test]
+fn test_uniform_new_file_menu_lists_all_available_file_types() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shell = AppShell::new_with_modules(tmp.path().to_path_buf(), |reg, settings| {
+        reg.register(ScratchpadModule::new(), settings);
+    })
+    .unwrap();
+
+    let mut rt = Runtime::new(
+        shell,
+        AppShell::view,
+        (1280.0, 820.0),
+        Env {
+            system_dark: true,
+            scale: 1.0,
+        },
+    );
+    rt.frame(0.0);
+
+    let (ex, ey) = rt.find("explorer-new-btn").expect("explorer + button");
+    rt.pointer_down(ex, ey);
+    rt.pointer_up(ex, ey);
+    rt.frame(2.0 / 60.0);
+
+    for key in [
+        "new-file-menu",
+        "new-file-note",
+        "new-file-core.canvas",
+        "new-file-core.drawing",
+        "new-file-core.html_reader",
+        "new-file-custom.scratchpad",
+        "new-file-folder",
+    ] {
+        assert!(
+            rt.presented(key).is_some(),
+            "expected {key} in uniform new file menu"
+        );
+    }
+
+    let (hx, hy) = rt
+        .find("new-file-core.html_reader")
+        .expect("new html page item");
+    rt.pointer_down(hx, hy);
+    rt.pointer_up(hx, hy);
+    rt.frame(2.0 / 60.0);
+    assert!(rt.state.dialogs_state.new_file_menu.is_none());
+    assert!(tmp.path().join("Untitled.html").is_file());
+    assert_eq!(
+        rt.state.active_main_plugin.as_deref(),
+        Some("core.html_reader")
+    );
+
+    // Open via explorer + and dismiss by clicking the backdrop.
+    let (ex_b, ey_b) = rt.find("explorer-new-btn").expect("explorer + button");
+    rt.pointer_down(ex_b, ey_b);
+    rt.pointer_up(ex_b, ey_b);
+    rt.frame(2.0 / 60.0);
+    assert!(rt.presented("new-file-menu").is_some());
+    rt.pointer_down(700.0, 500.0);
+    rt.pointer_up(700.0, 500.0);
+    rt.frame(2.0 / 60.0);
+    assert!(rt.state.dialogs_state.new_file_menu.is_none());
+    assert!(rt.find("new-file-menu").is_none());
+
+    let (tx, ty) = rt.find("top-bar-new-btn").expect("top bar + New button");
+    rt.pointer_down(tx, ty);
+    rt.pointer_up(tx, ty);
+    rt.frame(2.0 / 60.0);
+    assert!(rt.presented("new-file-menu").is_some());
+
+    let (dx, dy) = rt
+        .find("new-file-core.drawing")
+        .expect("new drawing menu item");
+    rt.pointer_down(dx, dy);
+    rt.pointer_up(dx, dy);
+    rt.frame(2.0 / 60.0);
+    assert!(rt.state.dialogs_state.new_file_menu.is_none());
+    assert!(rt.presented("drawing-new-modal").is_some());
+    assert_eq!(
+        rt.state.active_main_plugin.as_deref(),
+        Some("core.drawing")
+    );
+
+    // Escape dismisses the open drawing modal in state.
+    let esc = rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: rune::Mods::default(),
+    };
+    let mut dummy_tx = rune::Tx::default();
+    assert!(rt.state.on_key_capture(&esc, &mut dummy_tx));
+    assert!(!rt.state.modules.dismiss_any_overlay());
+
+    // Escape also dismisses an open new_file_menu in state.
+    crate::shell::new_file_menu::open_or_toggle(
+        &mut rt.state,
+        crate::shell::new_file_menu::NewFileMenuAnchor::ExplorerHeader,
+        None,
+    );
+    assert!(rt.state.dialogs_state.new_file_menu.is_some());
+    assert!(rt.state.on_key_capture(&esc, &mut dummy_tx));
+    assert!(rt.state.dialogs_state.new_file_menu.is_none());
+}

@@ -14,6 +14,7 @@ pub mod emoji;
 pub mod events;
 pub mod explorer;
 pub mod graph;
+pub mod html_reader;
 pub mod markdown;
 pub mod quick_note;
 pub mod registry;
@@ -25,7 +26,7 @@ pub use registry::ModuleRegistry;
 
 use mybrain_core::settings::AppSettings;
 
-/// Registers all 10 built-in Brainwash modules in default ribbon/display order.
+/// Registers all 11 built-in Brainwash modules in default ribbon/display order.
 pub fn register_builtin_modules(registry: &mut ModuleRegistry, settings: &AppSettings) {
     registry.register(explorer::ExplorerModule::new(), settings);
     registry.register(markdown::MarkdownModule::new(), settings);
@@ -35,6 +36,7 @@ pub fn register_builtin_modules(registry: &mut ModuleRegistry, settings: &AppSet
     registry.register(drawing::DrawingModule::new(), settings);
     registry.register(graph::GraphModule::new(), settings);
     registry.register(events::EventsModule::new(), settings);
+    registry.register(html_reader::HtmlReaderModule::from_settings(settings), settings);
     registry.register(backlinks::BacklinksModule::new(), settings);
     registry.register(emoji::EmojiModule::new(), settings);
 }

@@ -142,6 +142,14 @@ pub fn smooth_stroke_points(points: &[StrokePoint]) -> Vec<StrokePoint> {
 }
 
 pub fn resolve_unique_drawing_path(vault_root: &Path, title: &str) -> String {
+    resolve_unique_drawing_path_in_folder(vault_root, None, title)
+}
+
+pub fn resolve_unique_drawing_path_in_folder(
+    vault_root: &Path,
+    folder: Option<&str>,
+    title: &str,
+) -> String {
     let base: String = title
         .trim()
         .chars()
@@ -158,15 +166,19 @@ pub fn resolve_unique_drawing_path(vault_root: &Path, title: &str) -> String {
     } else {
         base.trim().to_string()
     };
-    let candidate = format!("{stem}.drawing");
+    let prefix = match folder.map(|f| f.trim().trim_matches('/')) {
+        Some(f) if !f.is_empty() => format!("{f}/"),
+        _ => String::new(),
+    };
+    let candidate = format!("{prefix}{stem}.drawing");
     if !vault_root.join(&candidate).exists() {
         return candidate;
     }
     for n in 2..1000 {
-        let numbered = format!("{stem} ({n}).drawing");
+        let numbered = format!("{prefix}{stem} ({n}).drawing");
         if !vault_root.join(&numbered).exists() {
             return numbered;
         }
     }
-    format!("{stem}.drawing")
+    format!("{prefix}{stem}.drawing")
 }

@@ -38,6 +38,8 @@ pub struct DialogsState {
     pub custom_color_target: Option<CustomColorTarget>,
     pub custom_color_hex: TextEdit,
     pub custom_color_label: TextEdit,
+
+    pub new_file_menu: Option<crate::shell::new_file_menu::NewFileMenuState>,
 }
 
 impl Default for DialogsState {
@@ -63,11 +65,14 @@ impl Default for DialogsState {
             custom_color_target: None,
             custom_color_hex: TextEdit::new("#8b7cf6"),
             custom_color_label: TextEdit::new(""),
+
+            new_file_menu: None,
         }
     }
 }
 
 pub fn view_dialogs(shell: &AppShell, t: &Tokens, overlays: &mut Vec<El>) {
+    crate::shell::new_file_menu::view_new_file_menu(shell, t, overlays);
     if let Some(m) = view_new_note(shell, t) {
         overlays.push(m);
     }

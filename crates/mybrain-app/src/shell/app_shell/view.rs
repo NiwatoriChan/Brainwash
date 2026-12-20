@@ -198,11 +198,15 @@ impl AppShell {
             .gap(6.0)
             .center_y()
             .child(
-                theme::primary_button(t, "+ Note")
-                    .help("New note (Ctrl+N)")
+                theme::primary_button(t, "+ New ▾")
+                    .key("top-bar-new-btn")
+                    .help("New file…")
                     .on_press(|s: &mut AppShell| {
-                        s.dialogs_state.show_new_note = true;
-                        s.dialogs_state.new_note_title.focused = true;
+                        crate::shell::new_file_menu::open_or_toggle(
+                            s,
+                            crate::shell::new_file_menu::NewFileMenuAnchor::TopBar,
+                            None,
+                        );
                     }),
             )
             .child(

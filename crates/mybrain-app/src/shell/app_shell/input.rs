@@ -13,6 +13,10 @@ impl AppShell {
         }
 
         if ev.key == Key::Escape {
+            if self.dialogs_state.new_file_menu.is_some() {
+                self.dialogs_state.new_file_menu = None;
+                return true;
+            }
             if self.show_settings_dialog {
                 self.show_settings_dialog = false;
                 return true;

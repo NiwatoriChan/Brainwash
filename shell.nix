@@ -29,6 +29,7 @@ pkgs.mkShell {
     rust-analyzer
     pkg-config
     poppler-utils
+    curl
   ];
 
   buildInputs = runtimeLibs;

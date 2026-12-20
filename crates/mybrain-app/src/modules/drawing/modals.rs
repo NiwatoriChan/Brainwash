@@ -51,23 +51,34 @@ impl DrawingModule {
                                     m.show_new_notebook_dialog = false;
                                 })),
                         )
-                        .child(
-                            theme::primary_button(t, "Create").on_press(sdk::on_module::<Self>(
-                                |m| {
-                                    let title = m.new_doc_title.text.trim().to_string();
-                                    let title = if title.is_empty() {
-                                        "Untitled Drawing".into()
-                                    } else {
-                                        title
-                                    };
-                                    m.doc = NotefulDocument::new(&title);
-                                    m.active_path = None;
-                                    m.active_page_idx = 0;
-                                    m.dirty = true;
-                                    m.show_new_notebook_dialog = false;
-                                },
-                            )),
-                        ),
+                        .child(theme::primary_button(t, "Create").on_press(
+                            sdk::on_module_ctx::<Self>(|m, ctx| {
+                                let title = m.new_doc_title.text.trim().to_string();
+                                let title = if title.is_empty() {
+                                    "Untitled Drawing".into()
+                                } else {
+                                    title
+                                };
+                                let rel = crate::modules::drawing::resolve_unique_drawing_path_in_folder(
+                                    ctx.vault.root(),
+                                    m.new_doc_folder.as_deref(),
+                                    &title,
+                                );
+                                if let Some(parent) = ctx.vault.root().join(&rel).parent() {
+                                    let _ = std::fs::create_dir_all(parent);
+                                }
+                                m.doc = NotefulDocument::new(&title);
+                                m.active_path = Some(rel.clone());
+                                if !m.open_tabs.contains(&rel) {
+                                    m.open_tabs.push(rel);
+                                }
+                                m.active_page_idx = 0;
+                                m.dirty = true;
+                                m.new_doc_folder = None;
+                                m.show_new_notebook_dialog = false;
+                                m.save_document(ctx);
+                            }),
+                        )),
                 );
             return Some(theme::modal_overlay(
                 "drawing-new-modal",

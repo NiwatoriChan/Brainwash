@@ -102,10 +102,14 @@ impl MarkdownModule {
         }
 
         bar.child(
-            theme::icon_button(t, &theme::ICON_PLUS, 13.0, 24.0, t.text_dim, "New note")
+            theme::icon_button(t, &theme::ICON_PLUS, 13.0, 24.0, t.text_dim, "New file…")
+                .key("md-tabs-new-btn")
                 .on_press(|s: &mut AppShell| {
-                    s.dialogs_state.show_new_note = true;
-                    s.dialogs_state.new_note_title.focused = true;
+                    crate::shell::new_file_menu::open_or_toggle(
+                        s,
+                        crate::shell::new_file_menu::NewFileMenuAnchor::TabsBar,
+                        None,
+                    );
                 }),
         )
     }

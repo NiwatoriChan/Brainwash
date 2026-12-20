@@ -23,6 +23,7 @@
 | **Daily Notes** | `core.daily` | Main Workspace | Calendar and day-by-day journal (`Daily/YYYY-MM-DD.md`) with template expansion (`{{date}}`, `{{date:FORMAT}}`, `{{title}}`) and day navigation. |
 | **Quick Note Capture** | `core.quick_note` | Main Workspace & Modal | Masonry card grid and floating Quick Capture modal (`Ctrl+Q`) that saves to `Quick Notes/` and logs backlinks into today's Daily Note. |
 | **Events Agenda** | `core.events` | Main Workspace | Calendar agenda powered by Markdown frontmatter (`type: event`, `date`, `start`, `end`, `location`) and embedded note event objects. |
+| **HTML Reader** | `core.html_reader` *(aliases: `core.web`, `core.html`)* | Main Workspace | Open live websites (HTTP/HTTPS URLs) and local or vault `.html`/`.htm` files in Reader, Full, or Source mode with history, bookmarks, image loading, and one-click clipping to Markdown notes. |
 | **Connections & Backlinks** | `core.backlinks` | Right Side Panel | Live incoming backlinks with context snippets, outgoing links, and unresolved links with one-click note creation (`Ctrl+Shift+B`). |
 | **Emoji & Icon Picker** | `core.emoji` | Modal Overlay | Searchable, categorized emoji and color picker for notes and folders. |
 
@@ -51,6 +52,7 @@
 | `Ctrl+2` | Daily Notes workspace |
 | `Ctrl+3` | Knowledge Graph workspace |
 | `Ctrl+4` | Drawing Documents workspace |
+| `Ctrl+5` | HTML Reader workspace |
 | `Ctrl+Q` | Quick Capture modal |
 | `Ctrl+E` | Toggle Markdown view mode (Edit / Split / Preview) |
 | `Ctrl+S` | Save current note |
@@ -99,7 +101,7 @@ nix-shell --run "cargo clippy --workspace --all-targets"
 nix-shell --run "cargo build -p mybrain-app --bin brainwash"
 ```
 
-The workspace ships **90 automated tests** (`54` in `mybrain-core` and `36` in `mybrain-app`).
+The workspace ships **100 automated tests** (`54` in `mybrain-core` and `46` in `mybrain-app`).
 
 ---
 
@@ -128,7 +130,7 @@ mybrain/
                 ├── registry.rs # Dynamic zero-`unsafe` `ModuleRegistry`
                 ├── sdk.rs      # Rune callback helpers (`bind_text_edit`, `on_module`, `on_module_ctx`)
                 ├── custom/     # Drop-in custom modules + `template.rs` reference
-                └── {explorer,markdown,drawing,canvas,graph,daily,quick_note,events,backlinks,emoji}/
+                └── {explorer,markdown,drawing,canvas,graph,daily,quick_note,events,html_reader,backlinks,emoji}/
 ```
 
 ### Extending Brainwash with Custom Modules

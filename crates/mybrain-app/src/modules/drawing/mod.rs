@@ -22,7 +22,9 @@ use crate::theme::{self, Tokens};
 
 pub use pdf::{inspect_pdf_fallback, inspect_pdf_file};
 pub use state::{ActiveTool, DrawingModule, EraserMode, ShapeToolKind, StylusButtonAction};
-pub use stroke::{resolve_unique_drawing_path, smooth_stroke_points};
+pub use stroke::{
+    resolve_unique_drawing_path, resolve_unique_drawing_path_in_folder, smooth_stroke_points,
+};
 
 pub const ID: &str = "core.drawing";
 
@@ -30,9 +32,9 @@ const FILE_HANDLERS: &[FileHandler] = &[FileHandler {
     extensions: &[".drawing", ".noteful", ".drawing.json", ".noteful.json"],
     badge: "draw",
     icon: ModuleIcon::Svg(&theme::ICON_DRAWING),
-    create_label: None,
-    header_create_command: Some("drawing.new"),
-    header_create_tooltip: Some("New drawing"),
+    create_label: Some("New drawing"),
+    header_create_command: None,
+    header_create_tooltip: None,
 }];
 
 impl Module for DrawingModule {
@@ -125,8 +127,7 @@ impl Module for DrawingModule {
         match command_id {
             "drawing.open" => ctx.activate_module(ID),
             "drawing.new" => {
-                self.show_new_notebook_dialog = true;
-                ctx.activate_module(ID);
+                self.create_file_in_folder(None, ctx);
             }
             "drawing.cover_tapes" => {
                 if let Some(p) = self.doc.pages.get_mut(self.active_page_idx) {
@@ -182,6 +183,14 @@ impl Module for DrawingModule {
 
     fn open_file(&mut self, rel_path: &str, ctx: &mut ModuleContext) -> bool {
         self.open_document(rel_path, ctx)
+    }
+
+    fn create_file_in_folder(&mut self, folder: Option<&str>, ctx: &mut ModuleContext) {
+        self.new_doc_folder = folder.map(ToString::to_string);
+        self.new_doc_title = rune::TextEdit::new("Untitled Drawing");
+        self.new_doc_title.focused = true;
+        self.show_new_notebook_dialog = true;
+        ctx.activate_module(ID);
     }
 
     fn active_file(&self) -> Option<&str> {
