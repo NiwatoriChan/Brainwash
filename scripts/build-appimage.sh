@@ -156,6 +156,7 @@ EOF
 chmod 755 "$APPDIR/AppRun"
 
 mkdir -p "$OUT_DIR"
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 OUT_APPIMAGE="$OUT_DIR/Brainwash-${VERSION}-x86_64.AppImage"
 rm -f "$OUT_APPIMAGE" "${OUT_APPIMAGE}.sha256"
 

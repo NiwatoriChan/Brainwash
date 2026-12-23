@@ -553,6 +553,7 @@ else
 fi
 
 mkdir -p "$OUT_DIR"
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 OUT_APK="$OUT_DIR/Brainwash-${VERSION}-android-${ABI_LABEL}.apk"
 rm -f "$OUT_APK" "${OUT_APK}.sha256"
 
