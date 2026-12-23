@@ -10,8 +10,10 @@ mod input;
 mod tests;
 mod view;
 
+pub use view::{UI_SCALE_MAX, UI_SCALE_MIN, sanitize_ui_scale};
+
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Instant;
 
 use mybrain_core::daily::DailyNotes;
@@ -51,6 +53,8 @@ pub struct AppShell {
     pub(super) right_resize_start: f32,
     /// Tracks whether the most recent frame rendered in compact/mobile layout (`width < 760`).
     pub compact_layout: AtomicBool,
+    /// Last effective zoom factor passed to `cx.zoom(...)` (stored as `f32::to_bits`).
+    pub(super) applied_zoom: AtomicU32,
 
     pub status: Option<(String, Instant)>,
 
@@ -120,6 +124,7 @@ impl AppShell {
             side_resize_start: 260.0,
             right_resize_start: 280.0,
             compact_layout: AtomicBool::new(cfg!(target_os = "android")),
+            applied_zoom: AtomicU32::new(1.0_f32.to_bits()),
             status: None,
             command_palette_state: CommandPaletteState::default(),
             vault_switcher_state: VaultSwitcherState::default(),

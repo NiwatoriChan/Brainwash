@@ -19,6 +19,7 @@ impl AppShell {
             }
             if self.show_settings_dialog {
                 self.show_settings_dialog = false;
+                self.settings_modal_state.pending_ui_scale = None;
                 return true;
             }
             if self.vault_switcher_state.is_open {

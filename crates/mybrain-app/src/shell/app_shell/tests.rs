@@ -511,3 +511,79 @@ fn test_mobile_compact_layout_safe_area_drawers_and_back_navigation() {
     assert_eq!(rt.state.active_main_plugin.as_deref(), Some("core.daily"));
     assert!(rt.presented("daily-scroll").is_some());
 }
+
+#[test]
+fn test_extreme_ui_scale_remains_usable_and_modal_cards_do_not_overlap() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut shell = AppShell::new(tmp.path().to_path_buf()).unwrap();
+    // Simulate a previously saved extreme scale from the old slider range (1.80).
+    shell.settings.ui_scale = 1.80;
+    shell.show_settings_dialog = true;
+
+    let mut rt = Runtime::new(
+        shell,
+        AppShell::view,
+        (390.0, 844.0),
+        Env {
+            system_dark: true,
+            scale: 3.0,
+        },
+    );
+    rt.set_safe_area([44.0, 0.0, 28.0, 0.0]);
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+
+    let zoom = rt.zoom();
+    assert!(
+        zoom <= (390.0 / 280.0) + 0.02,
+        "expected safe zoom cap on 390pt screen, got {zoom}"
+    );
+    let logical_w = 390.0 / zoom;
+    let logical_h = 844.0 / zoom;
+    let sa_top = 44.0 / zoom;
+    let sa_bottom = 28.0 / zoom;
+
+    let ([mx, my, mw, mh], _) = rt.presented("settings-modal").expect("settings modal");
+    assert!(mx >= -0.5 && mx + mw <= logical_w + 0.5, "modal X out of bounds: {mx}..{} vs {logical_w}", mx + mw);
+    assert!(
+        my >= sa_top - 1.0 && my + mh <= logical_h - sa_bottom + 1.0,
+        "modal Y escaped safe area: {my}..{} vs {sa_top}..{}",
+        my + mh,
+        logical_h - sa_bottom
+    );
+
+    let ([_, _, _, scroll_h], _) = rt.presented("settings-scroll").expect("settings scroll");
+    assert!(scroll_h >= 120.0, "settings scroll viewport collapsed: h={scroll_h}");
+
+    let (cx, cy) = rt.find("settings-close-btn").expect("close button reachable");
+    assert!(cx >= 0.0 && cx <= logical_w && cy >= sa_top - 1.0 && cy <= logical_h - sa_bottom + 1.0);
+
+    // Every section card in General tab must be stacked cleanly with zero vertical overlap.
+    let card_keys = [
+        "settings-card-appearance",
+        "settings-card-typography",
+        "settings-card-saving",
+        "settings-card-palette",
+        "settings-card-folders",
+    ];
+    let mut prev_bottom = f32::NEG_INFINITY;
+    for k in card_keys {
+        let ([_, y, _, h], _) = rt.presented(k).unwrap_or_else(|| panic!("missing {k}"));
+        assert!(
+            y >= prev_bottom - 0.5,
+            "card {k} overlaps previous card: y={y} < prev_bottom={prev_bottom}"
+        );
+        prev_bottom = y + h;
+    }
+
+    // Reset button recovers UI scale back to 1.0 immediately.
+    let (rx, ry) = rt.find("ui-scale-reset").expect("reset button");
+    rt.pointer_down(rx, ry);
+    rt.pointer_up(rx, ry);
+    for _ in 0..4 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!((rt.state.settings.ui_scale - 1.0).abs() < 1e-4);
+    assert!((rt.zoom() - 1.0).abs() < 1e-4);
+}

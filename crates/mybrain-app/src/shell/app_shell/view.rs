@@ -15,18 +15,71 @@ pub const COMPACT_BREAKPOINT: f32 = 760.0;
 /// Base UI zoom applied on Android so desktop-authored controls and prose feel native to phones.
 const ANDROID_BASE_ZOOM: f32 = 1.25;
 
+/// Minimum allowed user UI scale factor.
+pub const UI_SCALE_MIN: f32 = 0.80;
+/// Maximum allowed user UI scale factor.
+pub const UI_SCALE_MAX: f32 = 1.50;
+/// Minimum logical viewport dimensions kept usable under zoom.
+const MIN_LOGICAL_WIDTH: f32 = 280.0;
+const MIN_LOGICAL_HEIGHT: f32 = 420.0;
+
+pub fn sanitize_ui_scale(raw: f32) -> f32 {
+    if raw.is_finite() {
+        raw.clamp(UI_SCALE_MIN, UI_SCALE_MAX)
+    } else {
+        1.0
+    }
+}
+
+pub fn max_safe_zoom_for_viewport(raw_w: f32, raw_h: f32) -> f32 {
+    let abs_max = if cfg!(target_os = "android") {
+        UI_SCALE_MAX * ANDROID_BASE_ZOOM
+    } else {
+        UI_SCALE_MAX
+    };
+    if raw_w <= 1.0 || raw_h <= 1.0 {
+        return abs_max;
+    }
+    (raw_w / MIN_LOGICAL_WIDTH)
+        .min(raw_h / MIN_LOGICAL_HEIGHT)
+        .clamp(UI_SCALE_MIN, abs_max)
+}
+
 impl AppShell {
     pub fn view(&self, cx: &mut Cx<Self>) -> El {
-        let user_scale = self.settings.ui_scale.clamp(0.80, 1.80);
-        let effective_zoom = if cfg!(target_os = "android") {
-            (user_scale * ANDROID_BASE_ZOOM).clamp(0.80, 2.25)
+        let prev_zoom = f32::from_bits(self.applied_zoom.load(Ordering::Relaxed));
+        let prev_zoom = if prev_zoom.is_finite() && prev_zoom > 0.05 {
+            prev_zoom
+        } else {
+            1.0
+        };
+        let (prev_win_w, prev_win_h) = cx.window_size();
+        let raw_w = prev_win_w * prev_zoom;
+        let raw_h = prev_win_h * prev_zoom;
+
+        let user_scale = sanitize_ui_scale(self.settings.ui_scale);
+        let requested_zoom = if cfg!(target_os = "android") {
+            user_scale * ANDROID_BASE_ZOOM
         } else {
             user_scale
         };
+        let max_safe_zoom = max_safe_zoom_for_viewport(raw_w, raw_h);
+        let effective_zoom = requested_zoom.clamp(UI_SCALE_MIN, max_safe_zoom);
+        self.applied_zoom
+            .store(effective_zoom.to_bits(), Ordering::Relaxed);
         cx.zoom(effective_zoom);
 
         let t = Tokens::for_kind(self.theme_kind);
-        let (win_w, _win_h) = cx.window_size();
+        let win_w = if prev_win_w > 1.0 {
+            raw_w / effective_zoom
+        } else {
+            prev_win_w
+        };
+        let win_h = if prev_win_h > 1.0 {
+            raw_h / effective_zoom
+        } else {
+            prev_win_h
+        };
         let is_compact = win_w < COMPACT_BREAKPOINT;
         self.compact_layout.store(is_compact, Ordering::Relaxed);
 
@@ -225,7 +278,15 @@ impl AppShell {
         if let Some(m) = command_palette::view_command_palette(self, &t) {
             overlays.push(m);
         }
-        if let Some(m) = settings_modal::view_settings_modal(self, &t) {
+        if let Some(m) = settings_modal::view_settings_modal(
+            self,
+            &t,
+            win_w,
+            win_h,
+            [sa_top, sa_right, bottom_inset, sa_left],
+            effective_zoom,
+            requested_zoom,
+        ) {
             overlays.push(m);
         }
         if let Some(m) = vault_switcher::view_vault_switcher(self, &t) {

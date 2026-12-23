@@ -168,6 +168,8 @@ pub fn modal_overlay<S: 'static>(
         .key(key)
         .w(width)
         .max_w_full()
+        .max_h_full()
+        .min_h(0.0)
         .padding(18.0)
         .gap(12.0)
         .radius(t.radius_lg)

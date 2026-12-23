@@ -1,9 +1,12 @@
 //! Drawing Documents & PDF Annotation module (`core.drawing`).
 
 mod canvas;
+mod icons;
 mod layers;
 mod modals;
+mod pages;
 pub mod pdf;
+mod render_shapes;
 mod state;
 pub mod stroke;
 mod toolbar;
@@ -11,7 +14,7 @@ mod toolbar;
 use std::any::Any;
 
 use mybrain_core::events_bus::AppEvent;
-use rune::El;
+use rune::{El, Key, KeyEvent};
 
 use crate::modules::{
     FileHandler, Module, ModuleCommand, ModuleContext, ModuleIcon, ModuleManifest, ModuleShortcut,
@@ -21,9 +24,12 @@ use crate::shell::AppShell;
 use crate::theme::{self, Tokens};
 
 pub use pdf::{inspect_pdf_fallback, inspect_pdf_file};
-pub use state::{ActiveTool, DrawingModule, EraserMode, ShapeToolKind, StylusButtonAction};
+pub use state::{
+    ActiveTool, DrawingModule, EraserMode, LassoSelection, ShapeToolKind, StylusButtonAction,
+};
 pub use stroke::{
-    resolve_unique_drawing_path, resolve_unique_drawing_path_in_folder, smooth_stroke_points,
+    compute_arrow_head, point_in_polygon, point_to_segment_dist_sq, resolve_unique_drawing_path,
+    resolve_unique_drawing_path_in_folder, smooth_stroke_points,
 };
 
 pub const ID: &str = "core.drawing";
@@ -67,6 +73,7 @@ impl Module for DrawingModule {
     }
 
     fn on_disable(&mut self, ctx: &mut ModuleContext) {
+        self.commit_active_text_box();
         if self.dirty {
             self.save_document(ctx);
         }
@@ -87,6 +94,48 @@ impl Module for DrawingModule {
                 module_id: ID,
             },
             ModuleCommand {
+                id: "drawing.save".into(),
+                title: "Save Drawing Document".into(),
+                shortcut: Some("Ctrl+S".into()),
+                module_id: ID,
+            },
+            ModuleCommand {
+                id: "drawing.undo".into(),
+                title: "Drawing: Undo".into(),
+                shortcut: Some("Ctrl+Z".into()),
+                module_id: ID,
+            },
+            ModuleCommand {
+                id: "drawing.redo".into(),
+                title: "Drawing: Redo".into(),
+                shortcut: Some("Ctrl+Shift+Z".into()),
+                module_id: ID,
+            },
+            ModuleCommand {
+                id: "drawing.add_page".into(),
+                title: "Drawing: Add Page".into(),
+                shortcut: Some("Ctrl+Shift+N".into()),
+                module_id: ID,
+            },
+            ModuleCommand {
+                id: "drawing.fit_page".into(),
+                title: "Drawing: Fit Page to View".into(),
+                shortcut: Some("Ctrl+0".into()),
+                module_id: ID,
+            },
+            ModuleCommand {
+                id: "drawing.toggle_pages".into(),
+                title: "Toggle Drawing Pages & Templates Drawer".into(),
+                shortcut: Some("Ctrl+B".into()),
+                module_id: ID,
+            },
+            ModuleCommand {
+                id: "drawing.toggle_layers".into(),
+                title: "Toggle Drawing Layers Drawer".into(),
+                shortcut: Some("Ctrl+L".into()),
+                module_id: ID,
+            },
+            ModuleCommand {
                 id: "drawing.cover_tapes".into(),
                 title: "Cover All Study Tapes".into(),
                 shortcut: None,
@@ -96,12 +145,6 @@ impl Module for DrawingModule {
                 id: "drawing.reveal_tapes".into(),
                 title: "Reveal All Study Tapes".into(),
                 shortcut: None,
-                module_id: ID,
-            },
-            ModuleCommand {
-                id: "drawing.toggle_layers".into(),
-                title: "Toggle Drawing Layers Drawer".into(),
-                shortcut: Some("Ctrl+L".into()),
                 module_id: ID,
             },
             ModuleCommand {
@@ -120,15 +163,30 @@ impl Module for DrawingModule {
     }
 
     fn shortcuts(&self) -> Vec<ModuleShortcut> {
-        vec![ModuleShortcut::cmd('4', "drawing.open")]
+        vec![
+            ModuleShortcut::cmd('4', "drawing.open"),
+            ModuleShortcut::cmd('s', "drawing.save").when_active(),
+            ModuleShortcut::cmd('z', "drawing.undo").when_active(),
+            ModuleShortcut::cmd_shift('z', "drawing.redo").when_active(),
+            ModuleShortcut::cmd('y', "drawing.redo").when_active(),
+            ModuleShortcut::cmd_shift('n', "drawing.add_page").when_active(),
+            ModuleShortcut::cmd('0', "drawing.fit_page").when_active(),
+            ModuleShortcut::cmd('b', "drawing.toggle_pages").when_active(),
+            ModuleShortcut::cmd('l', "drawing.toggle_layers").when_active(),
+        ]
     }
 
     fn execute_command(&mut self, command_id: &str, ctx: &mut ModuleContext) {
         match command_id {
             "drawing.open" => ctx.activate_module(ID),
-            "drawing.new" => {
-                self.create_file_in_folder(None, ctx);
-            }
+            "drawing.new" => self.create_file_in_folder(None, ctx),
+            "drawing.save" => self.save_document(ctx),
+            "drawing.undo" => self.undo(),
+            "drawing.redo" => self.redo(),
+            "drawing.add_page" => self.add_page_like_current(),
+            "drawing.fit_page" => self.fit_page(),
+            "drawing.toggle_pages" => self.show_pages_drawer = !self.show_pages_drawer,
+            "drawing.toggle_layers" => self.show_layers_drawer = !self.show_layers_drawer,
             "drawing.cover_tapes" => {
                 if let Some(p) = self.doc.pages.get_mut(self.active_page_idx) {
                     p.cover_all_tapes();
@@ -141,7 +199,6 @@ impl Module for DrawingModule {
                     self.dirty = true;
                 }
             }
-            "drawing.toggle_layers" => self.show_layers_drawer = !self.show_layers_drawer,
             "drawing.toggle_night_mode" => self.night_mode = !self.night_mode,
             "drawing.import_pdf" => {
                 self.show_import_pdf_dialog = true;
@@ -157,12 +214,66 @@ impl Module for DrawingModule {
         }
     }
 
-    fn on_poll(&mut self, _t: f32, is_active: bool, _ctx: &mut ModuleContext) -> bool {
-        if is_active {
-            self.tick_timers()
-        } else {
-            false
+    fn on_poll(&mut self, _t: f32, is_active: bool, ctx: &mut ModuleContext) -> bool {
+        if !is_active {
+            return false;
         }
+        let mut changed = false;
+        if self.needs_pdf_load {
+            self.load_active_pdf_if_needed(ctx.vault.root());
+            changed = true;
+        }
+        if self.tick_timers() {
+            changed = true;
+        }
+        changed
+    }
+
+    fn on_key(&mut self, ev: &KeyEvent, is_active: bool, _ctx: &mut ModuleContext) -> bool {
+        if !is_active
+            || self.editing_text_id.is_some()
+            || self.show_new_notebook_dialog
+            || self.show_import_pdf_dialog
+            || self.show_export_dialog
+        {
+            return false;
+        }
+
+        if ev.key == Key::Delete && !ev.mods.cmd && !ev.mods.alt && !self.selection.is_empty() {
+            self.delete_selection();
+            return true;
+        }
+
+        // Use Alt+<letter> for tool switching so plain typing in shell search/dialogs is never stolen.
+        if ev.mods.alt && !ev.mods.cmd && !ev.mods.shift {
+            let next_tool = match &ev.key {
+                Key::Text(s) => match s.to_ascii_lowercase().as_str() {
+                    "p" => Some(ActiveTool::Pen),
+                    "h" => Some(ActiveTool::Highlighter),
+                    "e" => Some(ActiveTool::Eraser),
+                    "t" => Some(ActiveTool::Tape),
+                    "s" => Some(ActiveTool::Shape),
+                    "a" => Some(ActiveTool::Text),
+                    "l" => Some(ActiveTool::Lasso),
+                    "k" => Some(ActiveTool::Laser),
+                    "g" => Some(ActiveTool::Hand),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(tool) = next_tool {
+                if self.active_tool == ActiveTool::Text && tool != ActiveTool::Text {
+                    self.commit_active_text_box();
+                }
+                self.active_tool = tool;
+                if tool != ActiveTool::Lasso {
+                    self.selection.clear();
+                }
+                return true;
+            }
+        }
+
+        false
     }
 
     fn dismiss_overlay(&mut self) -> bool {
@@ -176,6 +287,18 @@ impl Module for DrawingModule {
         }
         if self.show_export_dialog {
             self.show_export_dialog = false;
+            return true;
+        }
+        if self.editing_text_id.is_some() {
+            self.commit_active_text_box();
+            return true;
+        }
+        if self.show_template_popover {
+            self.show_template_popover = false;
+            return true;
+        }
+        if !self.selection.is_empty() {
+            self.selection.clear();
             return true;
         }
         false
@@ -211,10 +334,28 @@ impl Module for DrawingModule {
 #[cfg(test)]
 mod tests {
     use mybrain_core::drawing::{
-        NotefulTape, PenType, RgbaColor, StrokePoint, StrokeToolKind, VectorStroke,
+        BackgroundTemplate, NotefulShape, NotefulTape, PenType, RgbaColor, ShapeKind, StrokePoint,
+        StrokeToolKind, VectorStroke,
     };
+    use rune::{Env, Runtime};
 
     use super::*;
+
+    fn sample_stroke(id: &str, pts: Vec<[f32; 2]>) -> VectorStroke {
+        VectorStroke {
+            id: id.into(),
+            tool: StrokeToolKind::Pen,
+            pen_type: PenType::Fountain,
+            color: RgbaColor::BLACK,
+            base_width: 2.0,
+            is_straight: false,
+            points: pts
+                .into_iter()
+                .enumerate()
+                .map(|(i, p)| StrokePoint::new(p[0], p[1], 1.0, i as u64 * 10))
+                .collect(),
+        }
+    }
 
     #[test]
     fn test_drawing_module_metadata_and_commands() {
@@ -224,7 +365,10 @@ mod tests {
         assert_eq!(manifest.aliases, &["core.noteful"]);
         assert_eq!(manifest.name, "Drawing Documents");
         assert_eq!(module.tab_label(), "Drawing");
-        assert!(module.commands().len() >= 7);
+        assert!(module.commands().len() >= 12);
+        assert!(module.commands().iter().any(|c| c.id == "drawing.toggle_pages"));
+        assert!(module.commands().iter().any(|c| c.id == "drawing.undo"));
+        assert!(module.commands().iter().any(|c| c.id == "drawing.redo"));
     }
 
     #[test]
@@ -291,17 +435,123 @@ mod tests {
     fn test_wacom_stylus_barrel_button_quick_erase() {
         let mut module = DrawingModule::new();
         module.eraser_size = 20.0;
-        module.doc.pages[0].layers[0].strokes.push(VectorStroke {
-            id: "s1".into(),
-            tool: StrokeToolKind::Pen,
-            pen_type: PenType::Fountain,
-            color: RgbaColor::BLACK,
-            base_width: 2.0,
-            is_straight: false,
-            points: vec![StrokePoint::new(100.0, 100.0, 1.0, 0)],
-        });
+        module.doc.pages[0].layers[0]
+            .strokes
+            .push(sample_stroke("s1", vec![[100.0, 100.0]]));
         assert!(module.erase_at_point([105.0, 105.0]));
         assert!(module.doc.pages[0].layers[0].strokes.is_empty());
+    }
+
+    #[test]
+    fn test_segment_eraser_splits_stroke() {
+        let mut module = DrawingModule::new();
+        module.eraser_mode = EraserMode::Segment;
+        module.eraser_size = 12.0;
+        module.doc.pages[0].layers[0].strokes.push(sample_stroke(
+            "split",
+            vec![[0.0, 0.0], [10.0, 0.0], [50.0, 0.0], [90.0, 0.0], [100.0, 0.0]],
+        ));
+        assert!(module.erase_at_point([50.0, 0.0]));
+        assert_eq!(module.doc.pages[0].layers[0].strokes.len(), 2);
+    }
+
+    #[test]
+    fn test_locked_layer_blocks_erase_clear_and_lasso() {
+        let mut module = DrawingModule::new();
+        module.doc.pages[0].layers[0]
+            .strokes
+            .push(sample_stroke("lk", vec![[50.0, 50.0], [60.0, 60.0]]));
+        module.doc.pages[0].layers[0].locked = true;
+        assert!(!module.erase_at_point([55.0, 55.0]));
+        module.clear_active_layer();
+        assert_eq!(module.doc.pages[0].layers[0].strokes.len(), 1);
+        module.select_in_lasso(&[[0.0, 0.0], [120.0, 0.0], [120.0, 120.0], [0.0, 120.0]]);
+        assert!(module.selection.is_empty());
+    }
+
+    #[test]
+    fn test_hollow_rect_hit_test_ignores_empty_center() {
+        let mut module = DrawingModule::new();
+        module.eraser_size = 10.0;
+        module.doc.pages[0].layers[0].shapes.push(NotefulShape::new(
+            ShapeKind::Rectangle {
+                x: 20.0,
+                y: 20.0,
+                width: 100.0,
+                height: 80.0,
+                corner_radius: 0.0,
+            },
+            RgbaColor::BLACK,
+            2.0,
+        ));
+        assert!(!module.erase_at_point([70.0, 60.0]));
+        assert_eq!(module.doc.pages[0].layers[0].shapes.len(), 1);
+        assert!(module.erase_at_point([22.0, 60.0]));
+        assert!(module.doc.pages[0].layers[0].shapes.is_empty());
+    }
+
+    #[test]
+    fn test_arrow_head_geometry() {
+        let head = compute_arrow_head([0.0, 0.0], [100.0, 0.0], 2.0).unwrap();
+        assert_eq!(head[0], [100.0, 0.0]);
+        assert!(head[1][0] < 100.0 && head[2][0] < 100.0);
+        assert!(head[1][1] * head[2][1] < 0.0);
+        assert!(compute_arrow_head([5.0, 5.0], [5.0, 5.0], 2.0).is_none());
+    }
+
+    #[test]
+    fn test_lasso_select_translate_duplicate_delete() {
+        let mut module = DrawingModule::new();
+        module.doc.pages[0].layers[0]
+            .strokes
+            .push(sample_stroke("in", vec![[40.0, 40.0], [60.0, 60.0]]));
+        module.doc.pages[0].layers[0]
+            .strokes
+            .push(sample_stroke("out", vec![[300.0, 300.0], [320.0, 320.0]]));
+        module.select_in_lasso(&[[10.0, 10.0], [100.0, 10.0], [100.0, 100.0], [10.0, 100.0]]);
+        assert_eq!(module.selection.count(), 1);
+
+        module.translate_selection(15.0, 5.0);
+        let moved = module.doc.pages[0].layers[0]
+            .strokes
+            .iter()
+            .find(|s| s.id == "in")
+            .unwrap();
+        assert_eq!(moved.points[0].x, 55.0);
+        assert_eq!(moved.points[0].y, 45.0);
+
+        module.duplicate_selection();
+        assert_eq!(module.doc.pages[0].layers[0].strokes.len(), 3);
+        module.delete_selection();
+        assert_eq!(module.doc.pages[0].layers[0].strokes.len(), 2);
+        assert!(module.selection.is_empty());
+    }
+
+    #[test]
+    fn test_page_and_layer_management_helpers() {
+        let mut module = DrawingModule::new();
+        module.set_current_page_template(BackgroundTemplate::Grid { spacing: 24.0 });
+        module.add_page_like_current();
+        assert_eq!(module.doc.pages.len(), 2);
+        assert_eq!(module.active_page_idx, 1);
+        assert!(matches!(
+            module.doc.pages[1].template,
+            BackgroundTemplate::Grid { .. }
+        ));
+
+        module.duplicate_current_page();
+        assert_eq!(module.doc.pages.len(), 3);
+        module.move_page(2, -1);
+        assert_eq!(module.active_page_idx, 1);
+        module.delete_page_at(1);
+        assert_eq!(module.doc.pages.len(), 2);
+
+        module.doc.pages[module.active_page_idx].add_layer("Ink");
+        module.duplicate_layer(1);
+        assert_eq!(module.doc.pages[module.active_page_idx].layers.len(), 3);
+        module.move_layer(2, -1);
+        module.delete_layer(1);
+        assert_eq!(module.doc.pages[module.active_page_idx].layers.len(), 2);
     }
 
     #[test]
@@ -313,5 +563,35 @@ mod tests {
         ];
         let smooth = smooth_stroke_points(&pts);
         assert!(smooth.len() > pts.len());
+    }
+
+    #[test]
+    fn test_drawing_ui_renders_toolbar_hud_and_drawers() {
+        let dir = tempfile::tempdir().unwrap();
+        let shell = AppShell::new(dir.path().to_path_buf()).unwrap();
+        let mut rt = Runtime::new(
+            shell,
+            AppShell::view,
+            (1200.0, 800.0),
+            Env {
+                system_dark: true,
+                scale: 1.0,
+            },
+        );
+        rt.state.active_main_plugin = Some(ID.into());
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("drawing-toolbar").is_some());
+        assert!(rt.find("drawing-options-strip").is_some());
+        assert!(rt.find("drawing-stage").is_some());
+        assert!(rt.find("drawing-floating-hud").is_some());
+
+        if let Some(m) = rt.state.module_mut::<DrawingModule>() {
+            m.show_pages_drawer = true;
+            m.show_layers_drawer = true;
+            m.active_tool = ActiveTool::Shape;
+        }
+        rt.frame(1.0 / 60.0);
+        assert!(rt.find("drawing-pages-drawer").is_some());
+        assert!(rt.find("drawing-layers-drawer").is_some());
     }
 }
