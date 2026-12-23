@@ -1,0 +1,19 @@
+[package]
+name = "mybrain-android"
+description = "Native Android APK entry point (cdylib) for Brainwash."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "brainwash_android"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+mybrain-app.workspace = true
+rune.workspace = true
+
+[lints]
+workspace = true

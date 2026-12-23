@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e1b2e"/>
+      <stop offset="100%" stop-color="#12111b"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#a78bfa"/>
+      <stop offset="100%" stop-color="#6d5ce7"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c4b5fd" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#8b7cf6" stop-opacity="0.7"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded app tile -->
+  <rect x="14" y="14" width="228" height="228" rx="52" fill="url(#bg)"/>
+  <rect x="17" y="17" width="222" height="222" rx="49" fill="none" stroke="#8b7cf6" stroke-opacity="0.35" stroke-width="6"/>
+
+  <!-- Subtle outer knowledge ring -->
+  <circle cx="128" cy="128" r="72" fill="none" stroke="#8b7cf6" stroke-opacity="0.18" stroke-width="4"/>
+
+  <!-- Knowledge graph edges -->
+  <g stroke="url(#edge)" stroke-width="8" stroke-linecap="round">
+    <line x1="128" y1="128" x2="82" y2="82"/>
+    <line x1="128" y1="128" x2="178" y2="86"/>
+    <line x1="128" y1="128" x2="80" y2="172"/>
+    <line x1="128" y1="128" x2="176" y2="172"/>
+    <line x1="82" y1="82" x2="178" y2="86" stroke-opacity="0.45" stroke-width="5"/>
+    <line x1="80" y1="172" x2="176" y2="172" stroke-opacity="0.45" stroke-width="5"/>
+  </g>
+
+  <!-- Satellite nodes -->
+  <circle cx="82" cy="82" r="16" fill="#2d9cdb"/>
+  <circle cx="82" cy="82" r="7" fill="#ffffff"/>
+
+  <circle cx="178" cy="86" r="15" fill="#a78bfa"/>
+  <circle cx="178" cy="86" r="6" fill="#ffffff"/>
+
+  <circle cx="80" cy="172" r="15" fill="#34d399"/>
+  <circle cx="80" cy="172" r="6" fill="#ffffff"/>
+
+  <circle cx="176" cy="172" r="16" fill="#f59e0b"/>
+  <circle cx="176" cy="172" r="7" fill="#ffffff"/>
+
+  <!-- Central hub node -->
+  <circle cx="128" cy="128" r="28" fill="url(#accent)"/>
+  <circle cx="128" cy="128" r="12" fill="#ffffff"/>
+</svg>

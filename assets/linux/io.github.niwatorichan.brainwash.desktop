@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Brainwash
+Comment=Local-first personal knowledge base, vector drawing notebook, and knowledge graph
+Exec=brainwash %F
+Icon=io.github.niwatorichan.brainwash
+Terminal=false
+Categories=Office;Utility;TextEditor;
+Keywords=notes;markdown;knowledge;graph;wiki;canvas;drawing;obsidian;
+StartupWMClass=Brainwash
+MimeType=text/markdown;

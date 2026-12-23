@@ -298,10 +298,7 @@ fn fnv1a_64(s: &str) -> u64 {
 }
 
 fn fetch_remote_image(url: &str) -> Option<PathBuf> {
-    let cache_dir = dirs::cache_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("brainwash")
-        .join("images");
+    let cache_dir = crate::platform::cache_dir().join("images");
     std::fs::create_dir_all(&cache_dir).ok()?;
 
     let hash = fnv1a_64(url);

@@ -395,7 +395,8 @@ pub fn view_command_palette(shell: &AppShell, t: &Tokens) -> Option<El> {
             .key("command-palette-scrim")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .fill(theme::rgba(0, 0, 0, 140))
-            .pt(90.0)
+            .pt(if shell.is_compact_layout() { 56.0 } else { 90.0 })
+            .px(12.0)
             .items_center()
             .child(card),
     )

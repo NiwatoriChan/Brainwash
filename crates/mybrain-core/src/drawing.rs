@@ -11,31 +11,21 @@ use serde::{Deserialize, Serialize};
 pub type ElementId = String;
 
 /// Standard paper orientation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum PaperOrientation {
+    #[default]
     Portrait,
     Landscape,
 }
 
-impl Default for PaperOrientation {
-    fn default() -> Self {
-        Self::Portrait
-    }
-}
-
 /// Paper color presets matching Noteful.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum PaperColor {
+    #[default]
     White,
     Cream,
     Dark,
     Sepia,
-}
-
-impl Default for PaperColor {
-    fn default() -> Self {
-        Self::White
-    }
 }
 
 /// Built-in template patterns matching Noteful's `templates.bundle`.
@@ -59,30 +49,20 @@ impl Default for BackgroundTemplate {
 }
 
 /// Inking tool type for a vector stroke.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum StrokeToolKind {
+    #[default]
     Pen,
     Highlighter,
 }
 
-impl Default for StrokeToolKind {
-    fn default() -> Self {
-        Self::Pen
-    }
-}
-
 /// Pen tip dynamic style.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum PenType {
     Ballpoint,
+    #[default]
     Fountain,
     Brush,
-}
-
-impl Default for PenType {
-    fn default() -> Self {
-        Self::Fountain
-    }
 }
 
 /// An individual sampled point in a vector stroke.
@@ -384,7 +364,7 @@ impl PdfBackground {
         let path_str = pdf_path.into();
         let name = path_str
             .split('/')
-            .last()
+            .next_back()
             .unwrap_or(&path_str)
             .trim_end_matches(".pdf")
             .to_string();

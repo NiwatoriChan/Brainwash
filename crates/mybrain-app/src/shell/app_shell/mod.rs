@@ -11,6 +11,7 @@ mod tests;
 mod view;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use mybrain_core::daily::DailyNotes;
@@ -48,6 +49,8 @@ pub struct AppShell {
     pub right_panel_width: f32,
     pub(super) side_resize_start: f32,
     pub(super) right_resize_start: f32,
+    /// Tracks whether the most recent frame rendered in compact/mobile layout (`width < 760`).
+    pub compact_layout: AtomicBool,
 
     pub status: Option<(String, Instant)>,
 
@@ -87,7 +90,9 @@ impl AppShell {
                 .map(ToString::to_string)
         };
 
-        let active_side = if modules.is_enabled("core.explorer") {
+        let active_side = if cfg!(target_os = "android") {
+            None
+        } else if modules.is_enabled("core.explorer") {
             Some("core.explorer".to_string())
         } else {
             modules
@@ -114,6 +119,7 @@ impl AppShell {
             right_panel_width: 280.0,
             side_resize_start: 260.0,
             right_resize_start: 280.0,
+            compact_layout: AtomicBool::new(cfg!(target_os = "android")),
             status: None,
             command_palette_state: CommandPaletteState::default(),
             vault_switcher_state: VaultSwitcherState::default(),
@@ -144,6 +150,11 @@ impl AppShell {
         }
 
         Ok(shell)
+    }
+
+    /// Returns `true` when the shell is currently rendering in compact/mobile layout.
+    pub fn is_compact_layout(&self) -> bool {
+        self.compact_layout.load(Ordering::Relaxed)
     }
 
     /// Borrow a registered module immutably by concrete type.

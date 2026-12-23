@@ -355,7 +355,6 @@ fn test_uniform_new_file_menu_lists_all_available_file_types() {
         "new-file-note",
         "new-file-core.canvas",
         "new-file-core.drawing",
-        "new-file-core.html_reader",
         "new-file-custom.scratchpad",
         "new-file-folder",
     ] {
@@ -365,17 +364,17 @@ fn test_uniform_new_file_menu_lists_all_available_file_types() {
         );
     }
 
-    let (hx, hy) = rt
-        .find("new-file-core.html_reader")
-        .expect("new html page item");
-    rt.pointer_down(hx, hy);
-    rt.pointer_up(hx, hy);
+    let (cx, cy) = rt
+        .find("new-file-core.canvas")
+        .expect("new canvas menu item");
+    rt.pointer_down(cx, cy);
+    rt.pointer_up(cx, cy);
     rt.frame(2.0 / 60.0);
     assert!(rt.state.dialogs_state.new_file_menu.is_none());
-    assert!(tmp.path().join("Untitled.html").is_file());
+    assert!(tmp.path().join("Untitled.canvas").is_file());
     assert_eq!(
         rt.state.active_main_plugin.as_deref(),
-        Some("core.html_reader")
+        Some("core.canvas")
     );
 
     // Open via explorer + and dismiss by clicking the backdrop.
@@ -427,4 +426,88 @@ fn test_uniform_new_file_menu_lists_all_available_file_types() {
     assert!(rt.state.dialogs_state.new_file_menu.is_some());
     assert!(rt.state.on_key_capture(&esc, &mut dummy_tx));
     assert!(rt.state.dialogs_state.new_file_menu.is_none());
+}
+
+#[test]
+fn test_mobile_compact_layout_safe_area_drawers_and_back_navigation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut shell = AppShell::new(tmp.path().to_path_buf()).unwrap();
+    let note_id = NoteId::new("Mobile Note").unwrap();
+    shell.vault.create(note_id.clone(), "# Mobile\nHello Android").unwrap();
+    shell.active_side_plugin = None;
+
+    let mut rt = Runtime::new(
+        shell,
+        AppShell::view,
+        (390.0, 844.0),
+        Env {
+            system_dark: true,
+            scale: 3.0,
+        },
+    );
+    rt.set_safe_area([44.0, 0.0, 28.0, 0.0]);
+    rt.frame(0.0);
+
+    assert!(rt.state.is_compact_layout());
+    assert!(rt.presented("shell-top-bar").is_some());
+    assert!(rt.presented("shell-main-workspace").is_some());
+    assert!(rt.presented("shell-ribbon").is_some());
+    assert!(rt.presented("shell-side-panel").is_none());
+
+    // Open Explorer slide-over drawer from compact top bar toggle.
+    let (ex, ey) = rt
+        .find("top-bar-explorer-toggle")
+        .expect("compact explorer toggle");
+    rt.pointer_down(ex, ey);
+    rt.pointer_up(ex, ey);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.active_side_plugin.as_deref(), Some("core.explorer"));
+    assert!(rt.presented("shell-side-panel").is_some());
+
+    // Android Back (Key::Escape) closes the open slide-over drawer.
+    let esc = rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: rune::Mods::default(),
+    };
+    let mut dummy_tx = rune::Tx::default();
+    assert!(rt.state.on_key_capture(&esc, &mut dummy_tx));
+    assert!(rt.state.active_side_plugin.is_none());
+
+    // Re-open side drawer, then emit RequestOpenNote: compact layout auto-closes drawer.
+    rt.state.active_side_plugin = Some("core.explorer".into());
+    rt.state.event_bus.emit(AppEvent::RequestOpenNote(note_id.clone()));
+    rt.state.process_events();
+    assert!(rt.state.active_side_plugin.is_none());
+    assert_eq!(rt.state.active_note.as_ref(), Some(&note_id));
+
+    // When soft keyboard appears, bottom ribbon yields vertical space to the workspace.
+    let ([_, _, _, ws_h_before], _) = rt
+        .presented("shell-main-workspace")
+        .expect("main workspace before keyboard");
+    rt.set_keyboard_inset(280.0);
+    for _ in 0..45 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(rt.find("shell-ribbon").is_none());
+    let ([_, _, _, ws_h_with_kb], _) = rt
+        .presented("shell-main-workspace")
+        .expect("main workspace with keyboard");
+    assert!(
+        (ws_h_with_kb - 472.0).abs() < 2.0 && ws_h_with_kb < ws_h_before - 150.0,
+        "expected workspace height to settle at ~472 above 280dp soft keyboard ({ws_h_before} -> {ws_h_with_kb})"
+    );
+
+    // Dismissing keyboard restores compact bottom ribbon and workspace switching works.
+    rt.set_keyboard_inset(0.0);
+    for _ in 0..45 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(rt.find("shell-ribbon").is_some());
+
+    let (dx, dy) = rt.find("ribbon-core.daily").expect("compact daily button");
+    rt.pointer_down(dx, dy);
+    rt.pointer_up(dx, dy);
+    rt.frame(4.0 / 60.0);
+    assert_eq!(rt.state.active_main_plugin.as_deref(), Some("core.daily"));
+    assert!(rt.presented("daily-scroll").is_some());
 }

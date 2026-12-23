@@ -83,7 +83,9 @@ pub fn inspect_pdf_fallback(path: &Path) -> Option<(usize, f32, f32)> {
 }
 
 fn render_pdf_page_pixels(path: &Path, page_number: usize) -> Option<Pixels> {
-    let tmp = std::env::temp_dir().join(format!(
+    let cache_dir = crate::platform::cache_dir().join("pdf");
+    let _ = std::fs::create_dir_all(&cache_dir);
+    let tmp = cache_dir.join(format!(
         "bw-pdf-{}-{}-{}",
         std::process::id(),
         page_number,

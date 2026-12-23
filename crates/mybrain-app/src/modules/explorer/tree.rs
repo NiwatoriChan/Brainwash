@@ -16,6 +16,7 @@ pub struct DraggedNote {
 pub enum ExplorerContextTarget {
     Note(NoteId),
     Folder(String),
+    File(String),
 }
 
 #[derive(Debug, Clone)]

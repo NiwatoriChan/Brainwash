@@ -195,9 +195,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
 
-        let mut settings = AppSettings::default();
-        settings.theme = "Pro".into();
-        settings.ui_scale = 1.15;
+        let mut settings = AppSettings {
+            theme: "Pro".into(),
+            ui_scale: 1.15,
+            ..Default::default()
+        };
         settings.record_recent_vault("/home/user/vault1");
         settings.record_recent_vault("/home/user/vault2");
         settings.folder_emojis.insert("Projects".into(), "🚀".into());

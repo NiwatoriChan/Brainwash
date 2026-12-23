@@ -36,6 +36,7 @@ pub struct MarkdownModule {
     pub history: Vec<NoteId>,
     pub history_idx: usize,
     pub open_popover: Option<MarkdownPopover>,
+    pub context_menu: Option<[f32; 2]>,
 
     pub show_insert_image_dialog: bool,
     pub insert_image_alt: TextEdit,
@@ -73,6 +74,7 @@ impl MarkdownModule {
             history: Vec::new(),
             history_idx: 0,
             open_popover: None,
+            context_menu: None,
             show_insert_image_dialog: false,
             insert_image_alt: TextEdit::new(""),
             insert_image_url: TextEdit::new(""),

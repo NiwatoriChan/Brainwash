@@ -23,7 +23,6 @@
 | **Daily Notes** | `core.daily` | Main Workspace | Calendar and day-by-day journal (`Daily/YYYY-MM-DD.md`) with template expansion (`{{date}}`, `{{date:FORMAT}}`, `{{title}}`) and day navigation. |
 | **Quick Note Capture** | `core.quick_note` | Main Workspace & Modal | Masonry card grid and floating Quick Capture modal (`Ctrl+Q`) that saves to `Quick Notes/` and logs backlinks into today's Daily Note. |
 | **Events Agenda** | `core.events` | Main Workspace | Calendar agenda powered by Markdown frontmatter (`type: event`, `date`, `start`, `end`, `location`) and embedded note event objects. |
-| **HTML Reader** | `core.html_reader` *(aliases: `core.web`, `core.html`)* | Main Workspace | Open live websites (HTTP/HTTPS URLs) and local or vault `.html`/`.htm` files in Reader, Full, or Source mode with history, bookmarks, image loading, and one-click clipping to Markdown notes. |
 | **Connections & Backlinks** | `core.backlinks` | Right Side Panel | Live incoming backlinks with context snippets, outgoing links, and unresolved links with one-click note creation (`Ctrl+Shift+B`). |
 | **Emoji & Icon Picker** | `core.emoji` | Modal Overlay | Searchable, categorized emoji and color picker for notes and folders. |
 
@@ -91,6 +90,45 @@ Install a release wrapper (`~/.local/bin/brainwash`) and desktop entry (`~/.loca
 ./install-desktop.sh
 ```
 
+### Linux AppImage (`x86_64`)
+
+Pre-built x86-64 AppImages are compiled automatically by GitHub Actions on every push to `main` and attached to GitHub Releases on `v*` tags. To build locally:
+
+```bash
+# Requires `appimagetool` on PATH (or pass --appimagetool /path/to/appimagetool)
+bash scripts/build-appimage.sh --release
+# Output: dist/Brainwash-0.2.0-x86_64.AppImage (+ .sha256)
+```
+
+### Android APK (`arm64-v8a` / `x86_64` / `armeabi-v7a`)
+
+Brainwash ships a native Android edition (`crates/mybrain-android/`, package `io.github.niwatorichan.brainwash`) powered directly by Rune's native Android host (`dev.rune.RuneActivity`, Vulkan/GLES rendering, edge-to-edge safe-area & soft-keyboard insets, compact bottom ribbon, slide-over Explorer/Backlinks drawers, Android Back dismissal, and app-private vault storage under `Context.getFilesDir()`).
+
+Pre-built Android APKs (`arm64-v8a` for phones/tablets and `x86_64` for emulators) are compiled automatically by GitHub Actions on every push to `main` and attached to GitHub Releases on `v*` tags.
+
+To build an Android APK locally (no Gradle required; needs Android SDK API 35 + Build-Tools 35+, NDK, JDK, `kotlinc`, and Rust Android targets):
+
+```bash
+rustup target add aarch64-linux-android x86_64-linux-android
+
+# Single-ABI release APK (16 KiB page-aligned for Android 15+)
+bash scripts/build-android-apk.sh --release --abi arm64-v8a
+
+# Compact release APK (R8 minify + compressed native libraries)
+bash scripts/build-android-apk.sh --release --abi arm64-v8a --compact
+
+# Universal multi-ABI APK or direct ADB install
+bash scripts/build-android-apk.sh --release --abi arm64-v8a,armeabi-v7a
+bash scripts/build-android-apk.sh --release --abi arm64-v8a --install
+```
+
+Release signing in CI is configured automatically when these repository secrets are present (otherwise CI signs with a debug keystore so every artifact is immediately installable):
+
+- `ANDROID_KEYSTORE_BASE64`: base64-encoded JKS/PKCS12 keystore
+- `ANDROID_KEYSTORE_PASS`: keystore password
+- `ANDROID_KEY_ALIAS`: signing key alias
+- `ANDROID_KEY_PASS`: key password (optional; defaults to `ANDROID_KEYSTORE_PASS`)
+
 ### Development & Verification
 
 On NixOS, run Cargo commands inside `nix-shell`:
@@ -117,8 +155,17 @@ mybrain/
 ├── GEMINI.md / CLAUDE.md       # Pointers to AGENTS.md
 ├── docs/
 │   └── CUSTOM_MODULES.md       # Guide for authoring custom modules
+├── .github/workflows/ci.yml    # GitHub Actions CI: tests, clippy, x86_64 AppImage & Android APKs
+├── rune.toml                   # Rune CLI bundle (AppImage) & Android packaging metadata
+├── scripts/
+│   ├── build-appimage.sh       # Linux x86_64 AppImage builder & smoke verifier
+│   └── build-android-apk.sh    # Native Android APK builder (aapt2, kotlinc, d8/R8, zipalign -P 16, apksigner)
+├── assets/
+│   ├── icons/                  # Brainwash SVG & 256px PNG app icons
+│   └── linux/                  # FreeDesktop .desktop entry & AppStream metainfo
 └── crates/
     ├── mybrain-core/           # Pure domain engine (notes, links, index, vault, drawing, events, settings)
+    ├── mybrain-android/        # Native Android cdylib (`JNI_OnLoad`), AndroidManifest.xml & mipmap icons
     └── mybrain-app/            # Library (`mybrain_app`) + `brainwash` binary (Rune frontend)
         └── src/
             ├── lib.rs          # Library entry point & `run_app_with_modules` SDK hook
@@ -130,7 +177,7 @@ mybrain/
                 ├── registry.rs # Dynamic zero-`unsafe` `ModuleRegistry`
                 ├── sdk.rs      # Rune callback helpers (`bind_text_edit`, `on_module`, `on_module_ctx`)
                 ├── custom/     # Drop-in custom modules + `template.rs` reference
-                └── {explorer,markdown,drawing,canvas,graph,daily,quick_note,events,html_reader,backlinks,emoji}/
+                └── {explorer,markdown,drawing,canvas,graph,daily,quick_note,events,backlinks,emoji}/
 ```
 
 ### Extending Brainwash with Custom Modules

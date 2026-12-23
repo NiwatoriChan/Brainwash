@@ -39,6 +39,16 @@ impl AppShell {
             if self.modules.dismiss_any_overlay() {
                 return true;
             }
+            if self.is_compact_layout() {
+                if self.active_right_plugin.is_some() {
+                    self.active_right_plugin = None;
+                    return true;
+                }
+                if self.active_side_plugin.is_some() {
+                    self.active_side_plugin = None;
+                    return true;
+                }
+            }
         }
 
         // Core shell shortcuts

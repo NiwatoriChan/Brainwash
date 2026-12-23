@@ -181,6 +181,8 @@ pub fn modal_overlay<S: 'static>(
     el()
         .key(format!("{key}-scrim"))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .px(12.0)
+        .py(12.0)
         .fill(rgba(0, 0, 0, 145))
         .center()
         .child(card)

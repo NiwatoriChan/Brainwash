@@ -55,20 +55,25 @@ pub fn view_new_file_menu(shell: &AppShell, t: &Tokens, overlays: &mut Vec<El>) 
         .shadow(8.0, 24.0, t.shadow)
         .role("menu");
 
-    card = match state.anchor {
-        NewFileMenuAnchor::TopBar => card
-            .absolute(0.0, 48.0)
-            .pin(None, Some(48.0), Some(84.0), None),
-        NewFileMenuAnchor::ExplorerHeader => {
-            card.absolute((44.0 + shell.side_panel_width - 210.0).max(52.0), 80.0)
-        }
-        NewFileMenuAnchor::TabsBar => {
-            let x = if shell.active_side_plugin.is_some() {
-                44.0 + shell.side_panel_width + 16.0
-            } else {
-                56.0
-            };
-            card.absolute(x, 80.0)
+    card = if shell.is_compact_layout() {
+        card.absolute(0.0, 56.0)
+            .pin(None, Some(56.0), Some(12.0), None)
+    } else {
+        match state.anchor {
+            NewFileMenuAnchor::TopBar => card
+                .absolute(0.0, 48.0)
+                .pin(None, Some(48.0), Some(84.0), None),
+            NewFileMenuAnchor::ExplorerHeader => {
+                card.absolute((44.0 + shell.side_panel_width - 210.0).max(52.0), 80.0)
+            }
+            NewFileMenuAnchor::TabsBar => {
+                let x = if shell.active_side_plugin.is_some() {
+                    44.0 + shell.side_panel_width + 16.0
+                } else {
+                    56.0
+                };
+                card.absolute(x, 80.0)
+            }
         }
     };
 

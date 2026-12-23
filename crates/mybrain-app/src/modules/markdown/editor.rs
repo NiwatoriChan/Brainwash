@@ -97,6 +97,12 @@ impl MarkdownModule {
                                 md.editor_dirty = true;
                                 md.last_edit_at = Some(std::time::Instant::now());
                                 Some(&mut md.editor)
+                            })
+                            .on_secondary_press(|s: &mut AppShell, p, _| {
+                                if let Some(md) = s.module_mut::<Self>() {
+                                    md.open_popover = None;
+                                    md.context_menu = Some([p.x, p.y]);
+                                }
                             }),
                     ),
             );

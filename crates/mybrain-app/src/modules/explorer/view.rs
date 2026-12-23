@@ -383,6 +383,7 @@ impl ExplorerModule {
                 .unwrap_or(rel_path)
                 .to_string();
             let path_click = rel_path.clone();
+            let path_ctx = rel_path.clone();
             let ic = entry.handler.icon.resolve();
             let badge = entry.handler.badge;
             let is_active = shell.active_main_plugin.as_deref() == Some(entry.module_id)
@@ -418,6 +419,14 @@ impl ExplorerModule {
                         s.event_bus
                             .emit(AppEvent::RequestOpenFile(path_click.clone()));
                         s.process_events();
+                    })
+                    .on_secondary_press(move |s: &mut AppShell, p, _| {
+                        if let Some(m) = s.module_mut::<Self>() {
+                            m.context_menu = Some(ExplorerContextMenu {
+                                target: ExplorerContextTarget::File(path_ctx.clone()),
+                                pos: [p.x, p.y],
+                            });
+                        }
                     }),
             );
         }

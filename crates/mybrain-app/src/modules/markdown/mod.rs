@@ -1,5 +1,6 @@
 //! Markdown editor and live preview module (`core.markdown`).
 
+mod context_menu;
 mod editor;
 mod header;
 mod images;
@@ -300,6 +301,10 @@ impl Module for MarkdownModule {
     }
 
     fn dismiss_overlay(&mut self) -> bool {
+        if self.context_menu.is_some() {
+            self.context_menu = None;
+            return true;
+        }
         if self.show_insert_image_dialog {
             self.show_insert_image_dialog = false;
             return true;
@@ -320,6 +325,9 @@ impl Module for MarkdownModule {
     }
 
     fn view_overlays(&self, shell: &AppShell, t: &Tokens, overlays: &mut Vec<El>) {
+        if let Some(cm) = self.render_context_menu(shell, t) {
+            overlays.push(cm);
+        }
         if let Some(m) = self.render_modals(shell, t) {
             overlays.push(m);
         }

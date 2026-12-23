@@ -1,4 +1,4 @@
-//! Context menu overlay for notes and folders in the File Explorer module.
+//! Context menu overlay for notes, folders, and files in the File Explorer module.
 
 use mybrain_core::events_bus::AppEvent;
 use rune::{El, TextEdit, el};
@@ -9,16 +9,73 @@ use crate::modules::sdk;
 use crate::shell::AppShell;
 use crate::theme::{self, Tokens};
 
+fn delete_target(s: &mut AppShell, target: &ExplorerContextTarget) {
+    match target {
+        ExplorerContextTarget::Note(id) => {
+            if s.vault.delete(id).is_ok() {
+                s.index = mybrain_core::index::LinkIndex::build(&s.vault);
+                s.event_bus.emit(AppEvent::NoteDeleted(id.clone()));
+                s.process_events();
+                s.set_status("Note deleted");
+            }
+        }
+        ExplorerContextTarget::Folder(path) => match s.vault.delete_folder(path) {
+            Ok(deleted_notes) => {
+                s.index = mybrain_core::index::LinkIndex::build(&s.vault);
+                for id in deleted_notes {
+                    s.event_bus.emit(AppEvent::NoteDeleted(id));
+                }
+                if let Some(m) = s.module_mut::<ExplorerModule>() {
+                    let prefix = format!("{path}/");
+                    m.expanded_folders
+                        .retain(|f| f != path && !f.starts_with(&prefix));
+                }
+                s.event_bus.emit(AppEvent::VaultReloaded);
+                s.process_events();
+                s.set_status("Folder deleted");
+            }
+            Err(_) => {
+                s.set_status("Failed to delete folder");
+            }
+        },
+        ExplorerContextTarget::File(rel_path) => match s.vault.delete_file(rel_path) {
+            Ok(()) => {
+                s.event_bus.emit(AppEvent::VaultReloaded);
+                s.process_events();
+                s.set_status("File deleted");
+            }
+            Err(_) => {
+                s.set_status("Failed to delete file");
+            }
+        },
+    }
+    if let Some(m) = s.module_mut::<ExplorerModule>() {
+        m.context_menu = None;
+    }
+}
+
+fn delete_menu_item(t: &Tokens, target: ExplorerContextTarget) -> El {
+    let label = match &target {
+        ExplorerContextTarget::Note(_) => "Delete note",
+        ExplorerContextTarget::Folder(_) => "Delete folder",
+        ExplorerContextTarget::File(_) => "Delete file",
+    };
+    theme::context_menu_item(t, Some(&theme::ICON_TRASH), label, true)
+        .key("explorer-ctx-delete")
+        .on_press(move |s: &mut AppShell| {
+            delete_target(s, &target);
+        })
+}
+
 impl ExplorerModule {
     pub(super) fn render_context_menu(&self, shell: &AppShell, t: &Tokens) -> Option<El> {
         let menu = self.context_menu.as_ref()?;
-        let items: Vec<El> = match &menu.target {
+        let mut items: Vec<El> = match &menu.target {
             ExplorerContextTarget::Note(id) => {
                 let is_pinned = shell.settings.is_note_pinned(id.as_str());
                 let id_pin = id.clone();
                 let id_rename = id.clone();
                 let id_icon = id.clone();
-                let id_del = id.clone();
                 vec![
                     theme::context_menu_item(
                         t,
@@ -51,18 +108,6 @@ impl ExplorerModule {
                                 id_icon.as_str()
                             )));
                             s.process_events();
-                            if let Some(m) = s.module_mut::<Self>() {
-                                m.context_menu = None;
-                            }
-                        }),
-                    theme::context_menu_item(t, Some(&theme::ICON_TRASH), "Delete note", true)
-                        .on_press(move |s: &mut AppShell| {
-                            if s.vault.delete(&id_del).is_ok() {
-                                s.index = mybrain_core::index::LinkIndex::build(&s.vault);
-                                s.event_bus.emit(AppEvent::NoteDeleted(id_del.clone()));
-                                s.process_events();
-                                s.set_status("Note deleted");
-                            }
                             if let Some(m) = s.module_mut::<Self>() {
                                 m.context_menu = None;
                             }
@@ -132,7 +177,24 @@ impl ExplorerModule {
                 );
                 list
             }
+            ExplorerContextTarget::File(rel_path) => {
+                let path_open = rel_path.clone();
+                vec![
+                    theme::context_menu_item(t, Some(&theme::ICON_OPEN_EXTERNAL), "Open file", false)
+                        .on_press(move |s: &mut AppShell| {
+                            s.event_bus
+                                .emit(AppEvent::RequestOpenFile(path_open.clone()));
+                            s.process_events();
+                            if let Some(m) = s.module_mut::<Self>() {
+                                m.context_menu = None;
+                            }
+                        }),
+                ]
+            }
         };
+
+        items.push(el().w_full().py(2.0).px(4.0).child(theme::hairline_h(t)));
+        items.push(delete_menu_item(t, menu.target.clone()));
 
         Some(
             el().key("explorer-ctx-backdrop")

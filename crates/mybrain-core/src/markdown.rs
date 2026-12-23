@@ -303,9 +303,9 @@ fn normalize_paired_bold_across_links<'a>(spans: &mut Vec<Inline<'a>>) {
         spans.splice(end_i..=end_i, end_repl);
 
         // Promote any intermediate plain text spans to Bold
-        for mid in (start_i + 1)..end_i {
-            if let Inline::Text(mid_txt) = spans[mid] {
-                spans[mid] = Inline::Bold(mid_txt);
+        for span in spans.iter_mut().take(end_i).skip(start_i + 1) {
+            if let Inline::Text(mid_txt) = *span {
+                *span = Inline::Bold(mid_txt);
             }
         }
 

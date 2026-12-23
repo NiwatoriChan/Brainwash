@@ -397,6 +397,63 @@ impl Vault {
         fs::create_dir_all(&path).map_err(|e| Error::io(&path, e))
     }
 
+    /// Deletes a non-note file relative to the vault root.
+    pub fn delete_file(&mut self, rel_path: &str) -> Result<()> {
+        let clean = rel_path.trim().replace('\\', "/");
+        if clean.is_empty()
+            || clean.starts_with('/')
+            || clean.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..")
+        {
+            return Err(Error::NotFound(rel_path.to_owned()));
+        }
+        let path = self.root.join(&clean);
+        if !path.is_file() {
+            return Err(Error::NotFound(clean));
+        }
+        fs::remove_file(&path).map_err(|e| Error::io(&path, e))
+    }
+
+    /// Recursively deletes a folder relative to the vault root and removes any notes inside it.
+    ///
+    /// Returns the IDs of all notes that were removed from memory.
+    pub fn delete_folder(&mut self, rel_path: &str) -> Result<Vec<NoteId>> {
+        let clean = rel_path
+            .trim()
+            .replace('\\', "/")
+            .trim_end_matches('/')
+            .to_owned();
+        if clean.is_empty()
+            || clean.starts_with('/')
+            || clean.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..")
+        {
+            return Err(Error::NotFound(rel_path.to_owned()));
+        }
+        let path = self.root.join(&clean);
+        if !path.is_dir() {
+            return Err(Error::NotFound(clean));
+        }
+        fs::remove_dir_all(&path).map_err(|e| Error::io(&path, e))?;
+
+        let prefix = format!("{clean}/");
+        let deleted_notes: Vec<NoteId> = self
+            .notes
+            .keys()
+            .filter(|id| {
+                id.folder()
+                    .is_some_and(|f| f == clean || f.starts_with(&prefix))
+                    || id.as_str().starts_with(&prefix)
+            })
+            .cloned()
+            .collect();
+        for id in &deleted_notes {
+            self.notes.remove(id);
+        }
+        if !deleted_notes.is_empty() {
+            self.rebuild_resolver();
+        }
+        Ok(deleted_notes)
+    }
+
     // ----------------------------------------------------------------- private
 
     fn write(&mut self, id: NoteId, content: &str) -> Result<()> {

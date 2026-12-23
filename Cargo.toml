@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/mybrain-core", "crates/mybrain-app"]
+members = ["crates/mybrain-core", "crates/mybrain-app", "crates/mybrain-android"]
 
 [workspace.package]
 version = "0.2.0"
@@ -10,6 +10,7 @@ rust-version = "1.88"
 
 [workspace.dependencies]
 mybrain-core = { path = "crates/mybrain-core" }
+mybrain-app = { path = "crates/mybrain-app" }
 
 chrono = { version = "0.4", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
@@ -18,8 +19,8 @@ thiserror = "2"
 walkdir = "2"
 tempfile = "3"
 
-rune = { git = "https://github.com/anomalyco/rune", rev = "f50a6790037b6c7e81649022363ca9c4eea47be5" }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "f50a6790037b6c7e81649022363ca9c4eea47be5", features = ["markdown", "syntax", "shell-layout", "menu", "extra-widgets"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "d36f92560100cb9ed627b11f1f07a0e7ef42460f" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "d36f92560100cb9ed627b11f1f07a0e7ef42460f", features = ["markdown", "syntax", "shell-layout", "menu", "extra-widgets"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 log = "0.4"
 env_logger = "0.11"

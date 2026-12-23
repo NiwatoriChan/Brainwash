@@ -76,12 +76,7 @@ impl AppShell {
         self.vault = new_vault;
         self.settings_path = new_settings_path;
         let _ = self.settings.save_to_file(&self.settings_path);
-        if let Some(cfg) = dirs::config_dir().map(|d| d.join("brainwash").join("last_vault.txt")) {
-            if let Some(parent) = cfg.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            let _ = std::fs::write(cfg, new_root.to_string_lossy().as_bytes());
-        }
+        crate::platform::save_last_vault(&new_root);
         self.active_note = None;
         let reload_ev = AppEvent::VaultReloaded;
         let mut ctx = ModuleContext {
@@ -109,6 +104,10 @@ impl AppShell {
                         if let Some(cid) = self.modules.canonical_id(id) {
                             if self.modules.is_enabled(cid) {
                                 self.active_main_plugin = Some(cid.to_string());
+                                if self.is_compact_layout() {
+                                    self.active_side_plugin = None;
+                                    self.active_right_plugin = None;
+                                }
                             }
                         }
                     }
@@ -177,6 +176,10 @@ impl AppShell {
                     }
                     AppEvent::RequestOpenNote(id) => {
                         self.active_note = Some(id.clone());
+                        if self.is_compact_layout() {
+                            self.active_side_plugin = None;
+                            self.active_right_plugin = None;
+                        }
                     }
                     AppEvent::RequestOpenFile(path) => {
                         let mut ctx = ModuleContext {
@@ -189,6 +192,10 @@ impl AppShell {
                         };
                         if let Some(mod_id) = self.modules.open_file(path, &mut ctx) {
                             self.active_main_plugin = Some(mod_id.to_string());
+                            if self.is_compact_layout() {
+                                self.active_side_plugin = None;
+                                self.active_right_plugin = None;
+                            }
                             already_dispatched = true;
                         }
                     }

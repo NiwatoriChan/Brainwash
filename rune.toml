@@ -1,0 +1,16 @@
+[bundle]
+package = "mybrain-app"
+bin = "brainwash"
+name = "Brainwash"
+id = "io.github.niwatorichan.brainwash"
+icon = "assets/icons/brainwash-256.png"
+category = "Office;Utility;TextEditor;"
+formats = ["appimage"]
+
+[android]
+package = "mybrain-android"
+lib_name = "brainwash_android"
+manifest = "crates/mybrain-android/AndroidManifest.xml"
+res = "crates/mybrain-android/res"
+min_sdk = 26
+abis = ["arm64-v8a"]

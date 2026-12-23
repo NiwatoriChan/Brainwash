@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod modules;
+pub mod platform;
 pub mod shell;
 pub mod theme;
 
@@ -18,7 +19,9 @@ use mybrain_core::canvas::CanvasFile;
 use mybrain_core::events_bus::AppEvent;
 use mybrain_core::note::NoteId;
 use mybrain_core::settings::AppSettings;
-use rune::{App, AppSpec, CloseResponse, QuitResponse, Titlebar};
+#[cfg(not(target_os = "android"))]
+use rune::Titlebar;
+use rune::{App, AppSpec, CloseResponse, QuitResponse};
 
 use crate::modules::ModuleRegistry;
 use crate::modules::canvas::CanvasModule;
@@ -29,19 +32,6 @@ use crate::shell::AppShell;
 type ExtraModuleRegistrar = Box<dyn Fn(&mut ModuleRegistry, &AppSettings) + Send + Sync>;
 
 static EXTRA_MODULES: OnceLock<ExtraModuleRegistrar> = OnceLock::new();
-
-fn last_vault_config_path() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("brainwash").join("last_vault.txt"))
-}
-
-fn save_last_vault(path: &std::path::Path) {
-    if let Some(cfg) = last_vault_config_path() {
-        if let Some(parent) = cfg.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = std::fs::write(cfg, path.to_string_lossy().as_bytes());
-    }
-}
 
 fn determine_vault_dir() -> PathBuf {
     let args = rune::extra_args();
@@ -59,7 +49,7 @@ fn determine_vault_dir() -> PathBuf {
         i += 1;
     }
 
-    if let Some(cfg) = last_vault_config_path() {
+    if let Some(cfg) = platform::last_vault_config_path() {
         if let Ok(content) = std::fs::read_to_string(cfg) {
             let trimmed = content.trim();
             if !trimmed.is_empty() {
@@ -71,12 +61,7 @@ fn determine_vault_dir() -> PathBuf {
         }
     }
 
-    if let Some(mut home) = dirs::home_dir() {
-        home.push("BrainwashVault");
-        home
-    } else {
-        PathBuf::from("./vault")
-    }
+    platform::default_vault_dir()
 }
 
 fn seed_demo_vault_if_empty(s: &mut AppShell) {
@@ -135,7 +120,7 @@ fn init_shell() -> AppShell {
     } else {
         let dir = determine_vault_dir();
         if !headless {
-            save_last_vault(&dir);
+            platform::save_last_vault(&dir);
         }
         dir
     };
@@ -147,12 +132,13 @@ fn init_shell() -> AppShell {
     }) {
         Ok(s) => s,
         Err(e) => {
+            log::error!("Failed to initialize vault at {}: {e}", vault_dir.display());
             eprintln!("Failed to initialize vault at {}: {e}", vault_dir.display());
             std::process::exit(1);
         }
     };
 
-    if headless && !has_explicit_vault {
+    if (headless && !has_explicit_vault) || (cfg!(target_os = "android") && shell.vault.is_empty()) {
         seed_demo_vault_if_empty(&mut shell);
     }
     shell
@@ -161,10 +147,21 @@ fn init_shell() -> AppShell {
 /// Launches Brainwash with all built-in modules plus any custom modules registered
 /// in `src/modules/custom/mod.rs`.
 pub fn run_app() {
-    env_logger::init();
+    let _ = env_logger::try_init();
+
+    let initial_size = if cfg!(target_os = "android") {
+        (412.0, 915.0)
+    } else {
+        (1280.0, 820.0)
+    };
+    let min_size = if cfg!(target_os = "android") {
+        None
+    } else {
+        Some((760.0, 480.0))
+    };
 
     let spec = AppSpec::<AppShell> {
-        min_size: Some((760.0, 480.0)),
+        min_size,
         poll: Some(|s: &mut AppShell, t: f64, _tx| s.poll(t as f32)),
         scenes: &[
             ("default", |_| {}),
@@ -213,12 +210,19 @@ pub fn run_app() {
                 s.command_palette_state.is_open = true;
             }),
         ],
-        ..AppSpec::new("Brainwash", (1280.0, 820.0), init_shell, AppShell::view)
+        ..AppSpec::new("Brainwash", initial_size, init_shell, AppShell::view)
     };
 
-    App::new(spec)
-        .titlebar(Titlebar::new(44.0))
-        .on_key_capture(AppShell::on_key_capture)
+    let app = App::new(spec);
+    #[cfg(not(target_os = "android"))]
+    let app = app.titlebar(Titlebar::new(44.0));
+
+    app.on_key_capture(AppShell::on_key_capture)
+        .on_visibility(|s: &mut AppShell, visible, _tx| {
+            if !visible {
+                s.flush_all_saves();
+            }
+        })
         .on_close_request(|s: &mut AppShell, _tx| {
             s.flush_all_saves();
             CloseResponse::Close

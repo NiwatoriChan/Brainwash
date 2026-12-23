@@ -47,6 +47,7 @@ impl QuickNotes {
     }
 
     /// Stores a quick note with optional title, pinned flag, and Google Keep color.
+    #[allow(clippy::too_many_arguments)]
     pub fn capture_full(
         &self,
         vault: &mut Vault,
