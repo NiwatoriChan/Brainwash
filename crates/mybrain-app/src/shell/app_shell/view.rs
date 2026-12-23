@@ -12,15 +12,27 @@ use crate::theme::{self, Tokens};
 /// Viewport width threshold below which the shell switches to compact/mobile layout.
 pub const COMPACT_BREAKPOINT: f32 = 760.0;
 
+/// Base UI zoom applied on Android so desktop-authored controls and prose feel native to phones.
+const ANDROID_BASE_ZOOM: f32 = 1.25;
+
 impl AppShell {
     pub fn view(&self, cx: &mut Cx<Self>) -> El {
+        let user_scale = self.settings.ui_scale.clamp(0.80, 1.80);
+        let effective_zoom = if cfg!(target_os = "android") {
+            (user_scale * ANDROID_BASE_ZOOM).clamp(0.80, 2.25)
+        } else {
+            user_scale
+        };
+        cx.zoom(effective_zoom);
+
         let t = Tokens::for_kind(self.theme_kind);
         let (win_w, _win_h) = cx.window_size();
         let is_compact = win_w < COMPACT_BREAKPOINT;
         self.compact_layout.store(is_compact, Ordering::Relaxed);
 
-        let [sa_top, sa_right, sa_bottom, sa_left] = cx.safe_area();
-        let kb_inset = cx.keyboard_inset();
+        let [sa_top, sa_right, sa_bottom, sa_left] =
+            cx.safe_area().map(|v| v / effective_zoom);
+        let kb_inset = cx.keyboard_inset() / effective_zoom;
         let bottom_inset = sa_bottom.max(kb_inset);
 
         cx.caption_color(t.text_dim);
@@ -244,9 +256,12 @@ impl AppShell {
             .fill(t.accent)
             .child(el().size(7.0, 7.0).radius(3.5).fill(t.card));
 
+        let icon_btn_sz = if is_compact { 38.0 } else { 28.0 };
+        let icon_sz = if is_compact { 18.0 } else { 15.0 };
+
         let backlinks_btn = row()
             .key("top-bar-backlinks-toggle")
-            .size(if is_compact { 32.0 } else { 28.0 }, if is_compact { 32.0 } else { 28.0 })
+            .size(icon_btn_sz, icon_btn_sz)
             .center()
             .radius(t.radius_sm)
             .fill(if is_right_open {
@@ -267,7 +282,7 @@ impl AppShell {
             .role("button")
             .label("Toggle Connections & Backlinks")
             .help("Toggle Connections & Backlinks (Ctrl+Shift+B)")
-            .child(icon(&theme::ICON_LINK, 15.0).color(if is_right_open {
+            .child(icon(&theme::ICON_LINK, icon_sz).color(if is_right_open {
                 t.accent_text
             } else {
                 t.text_dim
@@ -285,22 +300,45 @@ impl AppShell {
                 }
             });
 
-        let new_btn = theme::primary_button(t, if is_compact { "+" } else { "+ New ▾" })
-            .key("top-bar-new-btn")
-            .help("New file…")
-            .on_press(|s: &mut AppShell| {
-                crate::shell::new_file_menu::open_or_toggle(
-                    s,
-                    crate::shell::new_file_menu::NewFileMenuAnchor::TopBar,
-                    None,
-                );
-            });
+        let new_btn = if is_compact {
+            row()
+                .key("top-bar-new-btn")
+                .size(38.0, 38.0)
+                .center()
+                .radius(t.radius_sm)
+                .fill(t.accent)
+                .hover(t.accent.alpha(0.88))
+                .press(t.accent.alpha(0.76))
+                .cursor(Cursor::Pointer)
+                .role("button")
+                .label("New file")
+                .help("New file…")
+                .child(icon(&theme::ICON_PLUS, 18.0).color(Color::WHITE))
+                .on_press(|s: &mut AppShell| {
+                    crate::shell::new_file_menu::open_or_toggle(
+                        s,
+                        crate::shell::new_file_menu::NewFileMenuAnchor::TopBar,
+                        None,
+                    );
+                })
+        } else {
+            theme::primary_button(t, "+ New ▾")
+                .key("top-bar-new-btn")
+                .help("New file…")
+                .on_press(|s: &mut AppShell| {
+                    crate::shell::new_file_menu::open_or_toggle(
+                        s,
+                        crate::shell::new_file_menu::NewFileMenuAnchor::TopBar,
+                        None,
+                    );
+                })
+        };
 
         let settings_btn = theme::icon_button(
             t,
             &theme::ICON_GEAR,
-            15.0,
-            if is_compact { 32.0 } else { 28.0 },
+            icon_sz,
+            icon_btn_sz,
             t.text_dim,
             "Settings & Modules (Ctrl+,)",
         )
@@ -313,7 +351,7 @@ impl AppShell {
             let is_side_open = self.active_side_plugin.is_some();
             let explorer_toggle = row()
                 .key("top-bar-explorer-toggle")
-                .size(32.0, 32.0)
+                .size(38.0, 38.0)
                 .center()
                 .radius(t.radius_sm)
                 .fill(if is_side_open {
@@ -325,7 +363,7 @@ impl AppShell {
                 .cursor(Cursor::Pointer)
                 .role("button")
                 .label("Toggle File Explorer")
-                .child(icon(&theme::ICON_FOLDER, 16.0).color(if is_side_open {
+                .child(icon(&theme::ICON_FOLDER, 18.0).color(if is_side_open {
                     t.accent_text
                 } else {
                     t.text_dim
@@ -345,7 +383,7 @@ impl AppShell {
                 .key("top-bar-search-trigger")
                 .grow(1.0)
                 .min_w(0.0)
-                .h(32.0)
+                .h(38.0)
                 .px(10.0)
                 .gap(6.0)
                 .center_y()
@@ -356,10 +394,10 @@ impl AppShell {
                 .cursor(Cursor::Pointer)
                 .role("button")
                 .label("Search notes or commands")
-                .child(icon(&theme::ICON_SEARCH, 13.0).color(t.text_faint))
+                .child(icon(&theme::ICON_SEARCH, 15.0).color(t.text_faint))
                 .child(
                     text("Search…")
-                        .font(theme::ts_small())
+                        .font(theme::ts_body())
                         .color(t.text_faint)
                         .grow(1.0)
                         .truncate(),
@@ -372,7 +410,7 @@ impl AppShell {
             row()
                 .key("shell-top-bar")
                 .w_full()
-                .h(48.0)
+                .h(52.0)
                 .pl(sa_left + 8.0)
                 .pr(sa_right + 8.0)
                 .gap(6.0)
@@ -380,7 +418,6 @@ impl AppShell {
                 .fill(t.chrome)
                 .border_sides([0.0, 0.0, 1.0, 0.0], t.separator)
                 .child(explorer_toggle)
-                .child(brand_mark)
                 .child(search_pill)
                 .child(new_btn)
                 .child(backlinks_btn)

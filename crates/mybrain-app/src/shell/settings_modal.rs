@@ -183,7 +183,7 @@ fn view_general_tab(shell: &AppShell, t: &Tokens, kit: &rune_kit::Kit) -> El {
         );
     }
 
-    let scale_norm = ((shell.settings.ui_scale - 0.80) / (1.40 - 0.80)).clamp(0.0, 1.0);
+    let scale_norm = ((shell.settings.ui_scale - 0.80) / (1.80 - 0.80)).clamp(0.0, 1.0);
     let font_norm = ((shell.settings.editor_font_size - 11.0) / (22.0 - 11.0)).clamp(0.0, 1.0);
     let delay_norm = ((shell.settings.autosave_delay_secs - 0.5) / (10.0 - 0.5)).clamp(0.0, 1.0);
 
@@ -206,7 +206,7 @@ fn view_general_tab(shell: &AppShell, t: &Tokens, kit: &rune_kit::Kit) -> El {
                         Slider::new("ui-scale", scale_norm)
                             .fill()
                             .on_change(|s: &mut AppShell, v: f32, _done: bool| {
-                                let scaled = (0.80 + v * 0.60).clamp(0.80, 1.40);
+                                let scaled = (0.80 + v * 1.00).clamp(0.80, 1.80);
                                 s.settings.ui_scale = (scaled * 20.0).round() / 20.0;
                                 let _ = s.settings.save_to_file(&s.settings_path);
                             })

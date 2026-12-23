@@ -493,8 +493,8 @@ fn test_mobile_compact_layout_safe_area_drawers_and_back_navigation() {
         .presented("shell-main-workspace")
         .expect("main workspace with keyboard");
     assert!(
-        (ws_h_with_kb - 472.0).abs() < 2.0 && ws_h_with_kb < ws_h_before - 150.0,
-        "expected workspace height to settle at ~472 above 280dp soft keyboard ({ws_h_before} -> {ws_h_with_kb})"
+        (ws_h_with_kb - 468.0).abs() < 2.0 && ws_h_with_kb < ws_h_before - 150.0,
+        "expected workspace height to settle at ~468 above 280dp soft keyboard ({ws_h_before} -> {ws_h_with_kb})"
     );
 
     // Dismissing keyboard restores compact bottom ribbon and workspace switching works.

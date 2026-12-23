@@ -50,8 +50,8 @@ pub fn view_ribbon_compact(shell: &AppShell, t: &Tokens) -> El {
 
     let mut strip = row()
         .px(8.0)
-        .h(50.0)
-        .gap(6.0)
+        .h(56.0)
+        .gap(4.0)
         .center_y();
 
     for (id, btn) in top_buttons {
@@ -59,7 +59,7 @@ pub fn view_ribbon_compact(shell: &AppShell, t: &Tokens) -> El {
     }
 
     strip = strip
-        .child(el().w(1.0).h(22.0).fill(t.separator))
+        .child(el().w(1.0).h(24.0).mx(2.0).fill(t.separator))
         .child(command_palette_button(shell, true, t))
         .child(vault_switcher_button(shell, true, t))
         .child(settings_button(shell, true, t));
@@ -67,7 +67,7 @@ pub fn view_ribbon_compact(shell: &AppShell, t: &Tokens) -> El {
     row()
         .key("shell-ribbon")
         .w_full()
-        .h(50.0)
+        .h(56.0)
         .scroll_x()
         .fill(t.dock)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.separator)
@@ -194,7 +194,7 @@ fn ribbon_icon_button(
         t.text_dim
     };
     let (w, h, icon_sz) = if compact {
-        (40.0, 38.0, 18.0)
+        (44.0, 44.0, 21.0)
     } else {
         (34.0, 34.0, 17.0)
     };
@@ -223,8 +223,8 @@ fn ribbon_icon_button(
     if is_active {
         if compact {
             btn = btn.child(
-                el().absolute(9.0, h - 2.0)
-                    .size(22.0, 3.0)
+                el().absolute(10.0, h - 3.0)
+                    .size(24.0, 3.0)
                     .radius(1.5)
                     .fill(t.accent),
             );

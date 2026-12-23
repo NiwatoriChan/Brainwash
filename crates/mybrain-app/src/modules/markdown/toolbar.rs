@@ -1,6 +1,6 @@
 //! Formatting toolbar for the Markdown editor.
 
-use rune::{Cursor, El, ScrollSpec, TextStyle, el, row, text};
+use rune::{Cursor, El, TextStyle, el, row, text};
 
 use crate::modules::markdown::state::MarkdownModule;
 use crate::modules::sdk;
@@ -8,17 +8,22 @@ use crate::shell::AppShell;
 use crate::theme::Tokens;
 
 impl MarkdownModule {
-    pub(super) fn view_toolbar(&self, t: &Tokens) -> El {
+    pub(super) fn view_toolbar(&self, shell: &AppShell, t: &Tokens) -> El {
+        let compact = shell.is_compact_layout();
         let btn = |label: &'static str, help: &'static str, on_click: fn(&mut MarkdownModule)| {
             row()
-                .px(7.0)
-                .h(24.0)
+                .px(if compact { 10.0 } else { 7.0 })
+                .h(if compact { 32.0 } else { 24.0 })
                 .center()
                 .radius(4.0)
                 .hover(t.hover)
                 .cursor(Cursor::Pointer)
                 .help(help)
-                .child(text(label).font(TextStyle::new(11.5, 550.0)).color(t.text_dim))
+                .child(
+                    text(label)
+                        .font(TextStyle::new(if compact { 13.0 } else { 11.5 }, 550.0))
+                        .color(t.text_dim),
+                )
                 .on_press(sdk::on_module::<Self>(on_click))
         };
 
@@ -27,15 +32,13 @@ impl MarkdownModule {
         row()
             .key("md-toolbar")
             .w_full()
-            .h(34.0)
+            .h(if compact { 40.0 } else { 34.0 })
             .px(10.0)
-            .gap(3.0)
+            .gap(if compact { 4.0 } else { 3.0 })
             .center_y()
             .fill(t.dock)
             .border_sides([0.0, 0.0, 1.0, 0.0], t.separator)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
+            .scroll_x()
             .child(btn("H1", "Heading 1", |m| m.insert_at_cursor("\n# ")))
             .child(btn("H2", "Heading 2", |m| m.insert_at_cursor("\n## ")))
             .child(btn("H3", "Heading 3", |m| m.insert_at_cursor("\n### ")))

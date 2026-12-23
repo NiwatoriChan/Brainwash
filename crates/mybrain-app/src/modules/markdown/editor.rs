@@ -36,7 +36,7 @@ impl MarkdownModule {
             .w_full()
             .h_full()
             .min_h(0.0)
-            .padding(24.0)
+            .padding(if shell.is_compact_layout() { 16.0 } else { 24.0 })
             .items_center()
             .scroll(ScrollSpec {
                 stick_bottom: false,

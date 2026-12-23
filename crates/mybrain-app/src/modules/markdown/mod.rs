@@ -59,7 +59,8 @@ impl MarkdownModule {
         };
 
         let header = self.view_note_header(shell, active_id, t);
-        let toolbar = (self.view_mode != ViewMode::PreviewOnly).then(|| self.view_toolbar(t));
+        let toolbar = (self.view_mode != ViewMode::PreviewOnly)
+            .then(|| self.view_toolbar(shell, t));
 
         let workspace = match self.view_mode {
             ViewMode::PreviewOnly => self.view_preview_pane(shell, active_id, t),

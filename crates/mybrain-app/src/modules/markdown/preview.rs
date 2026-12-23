@@ -171,7 +171,10 @@ impl MarkdownModule {
                                     .items_center()
                                     .child(
                                         row()
-                                            .size(16.0, 16.0)
+                                            .size(
+                                                if shell.is_compact_layout() { 20.0 } else { 16.0 },
+                                                if shell.is_compact_layout() { 20.0 } else { 16.0 },
+                                            )
                                             .center()
                                             .radius(4.0)
                                             .fill(if checked { t.accent } else { t.field })
@@ -402,7 +405,7 @@ impl MarkdownModule {
             .w_full()
             .h_full()
             .min_h(0.0)
-            .padding(28.0)
+            .padding(if shell.is_compact_layout() { 16.0 } else { 28.0 })
             .items_center()
             .scroll(ScrollSpec {
                 stick_bottom: false,
