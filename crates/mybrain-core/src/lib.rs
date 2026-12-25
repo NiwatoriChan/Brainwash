@@ -26,6 +26,7 @@ pub mod error;
 pub mod events;
 pub mod events_bus;
 pub mod frontmatter;
+pub mod google_sync;
 pub mod index;
 pub mod links;
 pub mod markdown;

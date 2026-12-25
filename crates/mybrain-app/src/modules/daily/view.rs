@@ -185,6 +185,17 @@ impl DailyModule {
                             .grow(1.0),
                     )
                     .child(
+                        theme::secondary_button(t, "+ Add Event").on_press(
+                            move |s: &mut AppShell| {
+                                s.event_bus
+                                    .emit(mybrain_core::events_bus::AppEvent::OpenModal(format!(
+                                        "events:new:{sel_date}"
+                                    )));
+                                s.process_events();
+                            },
+                        ),
+                    )
+                    .child(
                         theme::primary_button(
                             t,
                             if sel_exists {

@@ -236,6 +236,12 @@ pub static ICON_ARROW_RIGHT: Icon = Icon {
     body: r#"<path d="M3.4 8H12.6M9 4.2L12.8 8L9 11.8" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
+pub static ICON_SYNC: Icon = Icon {
+    name: "bw-sync",
+    view: 16.0,
+    body: r#"<path d="M12.9 6.6A5.2 5.2 0 0 0 3.7 4.7M3.1 9.4A5.2 5.2 0 0 0 12.3 11.3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" fill="none"/><path d="M3.2 2.4V5.1H5.9M12.8 13.6V10.9H10.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
 /// Map a ribbon button icon name or emoji string to a crisp `rune::Icon`.
 pub fn ribbon_icon(name: &str) -> &'static Icon {
     match name {
@@ -250,6 +256,7 @@ pub fn ribbon_icon(name: &str) -> &'static Icon {
         "link" | "🔗" | "backlinks" => &ICON_LINK,
         "notes" | "pencil" | "📝" => &ICON_PENCIL,
         "canvas" => &ICON_CANVAS,
+        "sync" | "google_sync" | "🔄" => &ICON_SYNC,
         _ => &ICON_NOTE,
     }
 }

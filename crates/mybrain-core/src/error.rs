@@ -26,6 +26,9 @@ pub enum Error {
 
     #[error("invalid event: {0}")]
     InvalidEvent(String),
+
+    #[error("sync error: {0}")]
+    Sync(String),
 }
 
 impl Error {

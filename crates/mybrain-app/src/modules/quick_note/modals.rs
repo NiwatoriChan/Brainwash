@@ -1,9 +1,10 @@
 //! Quick Capture (`Ctrl+Q`) and Edit Quick Note modal overlays.
 
-use mybrain_core::quick::QuickNotes;
-use rune::{El, Key, KeyEvent, col, el, icon, row, text, text_input};
+use mybrain_core::quick::{QuickNotes, parse_labels};
+use rune::{Color, Cursor, El, Key, KeyEvent, col, el, icon, row, text, text_input};
 
 use crate::modules::quick_note::QuickNoteModule;
+use crate::modules::quick_note::colors::QUICK_COLORS;
 use crate::modules::sdk;
 use crate::shell::AppShell;
 use crate::theme::{self, Tokens};
@@ -77,6 +78,26 @@ impl QuickNoteModule {
 
         if let Some(ref edit_id) = self.edit_note {
             let edit_id_save = edit_id.clone();
+
+            let mut swatches = row().gap(5.0).center_y().grow(1.0).flex_wrap();
+            for qc in QUICK_COLORS {
+                let active = self.edit_color == qc.id;
+                let cid = qc.id;
+                swatches = swatches.child(
+                    el().size(16.0, 16.0)
+                        .radius(8.0)
+                        .fill(theme::rgb(qc.dot_rgb[0], qc.dot_rgb[1], qc.dot_rgb[2]))
+                        .border(
+                            if active { 2.0 } else { 1.0 },
+                            if active { t.text } else { Color::TRANSPARENT },
+                        )
+                        .cursor(Cursor::Pointer)
+                        .on_press(sdk::on_module::<Self>(move |m| {
+                            m.edit_color = cid.to_string();
+                        })),
+                );
+            }
+
             let content = col()
                 .w_full()
                 .gap(10.0)
@@ -116,6 +137,7 @@ impl QuickNoteModule {
                                 .single_line()
                                 .w_full()
                                 .color(t.text)
+                                .placeholder("Title", t.text_faint)
                                 .label("Title")
                                 .on_edit_opt(sdk::bind_text_edit::<Self>(|m| &mut m.edit_title)),
                         ),
@@ -134,8 +156,63 @@ impl QuickNoteModule {
                                 .w_full()
                                 .min_h(100.0)
                                 .color(t.text)
+                                .placeholder("Body (use '- [ ] item' for checklists)…", t.text_faint)
                                 .label("Body")
                                 .on_edit_opt(sdk::bind_text_edit::<Self>(|m| &mut m.edit_body)),
+                        ),
+                )
+                .child(
+                    el().w_full()
+                        .h(32.0)
+                        .px(10.0)
+                        .center_y()
+                        .radius(t.radius_sm)
+                        .fill(t.field)
+                        .border(1.0, t.field_border)
+                        .child(
+                            text_input(&self.edit_labels, theme::ts_small())
+                                .key("qn-edit-labels")
+                                .single_line()
+                                .w_full()
+                                .color(t.text)
+                                .placeholder("Labels (comma-separated, e.g. work, ideas)", t.text_faint)
+                                .label("Labels")
+                                .on_edit_opt(sdk::bind_text_edit::<Self>(|m| &mut m.edit_labels)),
+                        ),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .center_y()
+                        .child(swatches)
+                        .child(
+                            theme::secondary_button(
+                                t,
+                                if self.edit_pinned { "Pinned" } else { "Pin" },
+                            )
+                            .on_press(sdk::on_module::<Self>(|m| {
+                                m.edit_pinned = !m.edit_pinned;
+                                if m.edit_pinned {
+                                    m.edit_archived = false;
+                                }
+                            })),
+                        )
+                        .child(
+                            theme::secondary_button(
+                                t,
+                                if self.edit_archived {
+                                    "Unarchive"
+                                } else {
+                                    "Archive"
+                                },
+                            )
+                            .on_press(sdk::on_module::<Self>(|m| {
+                                m.edit_archived = !m.edit_archived;
+                                if m.edit_archived {
+                                    m.edit_pinned = false;
+                                }
+                            })),
                         ),
                 )
                 .child(
@@ -149,29 +226,27 @@ impl QuickNoteModule {
                         )
                         .child(theme::primary_button(t, "Save").on_press(
                             sdk::on_module_ctx::<Self>(move |m, ctx| {
-                                if let Some(note) = ctx.vault.get(&edit_id_save) {
-                                    let (mut fm, _) =
-                                        mybrain_core::frontmatter::Frontmatter::parse(&note.content);
-                                    let title = m.edit_title.text.trim().to_string();
-                                    if !title.is_empty() {
-                                        fm.set("title", &title);
-                                    }
-                                    fm.set(
-                                        "pinned",
-                                        if m.edit_pinned { "true" } else { "false" },
-                                    );
-                                    fm.set("color", &m.edit_color);
-                                    let out = format!("{}{}", fm.render(), m.edit_body.text);
-                                    let _ = ctx.vault.save(&edit_id_save, &out);
-                                    ctx.rebuild_index();
-                                }
+                                let qn = QuickNotes::default();
+                                let labels = parse_labels(&m.edit_labels.text);
+                                let _ = qn.update_note(
+                                    ctx.vault,
+                                    &edit_id_save,
+                                    &m.edit_title.text,
+                                    &m.edit_body.text,
+                                    m.edit_pinned,
+                                    m.edit_archived,
+                                    &m.edit_color,
+                                    &labels,
+                                );
+                                ctx.rebuild_index();
+                                ctx.toast("Quick note updated");
                                 m.edit_note = None;
                             }),
                         )),
                 );
             return Some(theme::modal_overlay(
                 "quick-edit-modal",
-                460.0,
+                480.0,
                 t,
                 content,
                 sdk::on_module::<Self>(|m| m.edit_note = None),

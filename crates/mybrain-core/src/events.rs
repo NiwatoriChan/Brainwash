@@ -34,12 +34,28 @@ pub struct Event {
     pub id: NoteId,
     /// Line number where the event block starts (0-indexed).
     pub line: usize,
+    /// Whether this event originated from note frontmatter (`true`) or an embedded ```event block (`false`).
+    pub is_frontmatter: bool,
     pub title: String,
     pub date: NaiveDate,
     pub start: Option<NaiveTime>,
     pub end: Option<NaiveTime>,
     pub location: Option<String>,
     pub description: Option<String>,
+    /// External sync identifier (e.g. Google Calendar event ID or iCalendar UID).
+    pub external_id: Option<String>,
+    /// Remote calendar identifier (e.g. `"primary"`).
+    pub calendar_id: Option<String>,
+    /// Remote entity tag for optimistic concurrency / incremental sync.
+    pub etag: Option<String>,
+    /// Last updated RFC3339 timestamp string.
+    pub updated: Option<String>,
+    /// Recurrence rule (e.g. `RRULE:FREQ=WEEKLY` or `weekly`).
+    pub recurrence: Option<String>,
+    /// Optional color name or ID.
+    pub color: Option<String>,
+    /// Event status (`confirmed`, `tentative`, `cancelled`).
+    pub status: Option<String>,
 }
 
 impl Event {
@@ -58,12 +74,13 @@ impl Event {
             if let Some(date_val) = fm.get("date") {
                 if let Ok(date) = NaiveDate::parse_from_str(date_val, DATE_FMT) {
                     let time = |key| fm.get(key).and_then(|t| NaiveTime::parse_from_str(t, TIME_FMT).ok());
+                    let opt = |key| fm.get(key).filter(|v| !v.is_empty()).map(str::to_owned);
                     let title = fm
                         .get("title")
                         .filter(|t| !t.is_empty())
                         .unwrap_or_else(|| note.title())
                         .to_owned();
-                    let location = fm.get("location").filter(|l| !l.is_empty()).map(str::to_owned);
+                    let location = opt("location");
                     let description = if !note.body().trim().is_empty() {
                         Some(note.body().trim().to_string())
                     } else {
@@ -72,12 +89,20 @@ impl Event {
                     events.push(Self {
                         id: note.id.clone(),
                         line: 0,
+                        is_frontmatter: true,
                         title,
                         date,
                         start: time("start"),
                         end: time("end"),
                         location,
                         description,
+                        external_id: opt("google_event_id").or_else(|| opt("uid")),
+                        calendar_id: opt("calendar_id"),
+                        etag: opt("etag"),
+                        updated: opt("updated"),
+                        recurrence: opt("recurrence"),
+                        color: opt("color"),
+                        status: opt("status"),
                     });
                 }
             }
@@ -116,6 +141,13 @@ impl Event {
         let mut end_str: Option<String> = None;
         let mut location: Option<String> = None;
         let mut description: Option<String> = None;
+        let mut external_id: Option<String> = None;
+        let mut calendar_id: Option<String> = None;
+        let mut etag: Option<String> = None;
+        let mut updated: Option<String> = None;
+        let mut recurrence: Option<String> = None;
+        let mut color: Option<String> = None;
+        let mut status: Option<String> = None;
 
         for l in lines {
             let trimmed = l.trim();
@@ -142,6 +174,45 @@ impl Event {
                 location = Some(rest.trim().to_string());
             } else if let Some(rest) = trimmed.strip_prefix("description:").or_else(|| trimmed.strip_prefix("desc:")) {
                 description = Some(rest.trim().to_string());
+            } else if let Some(rest) = trimmed
+                .strip_prefix("google_event_id:")
+                .or_else(|| trimmed.strip_prefix("uid:"))
+                .or_else(|| trimmed.strip_prefix("external_id:"))
+            {
+                let v = rest.trim();
+                if !v.is_empty() {
+                    external_id = Some(v.to_string());
+                }
+            } else if let Some(rest) = trimmed.strip_prefix("calendar_id:") {
+                let v = rest.trim();
+                if !v.is_empty() {
+                    calendar_id = Some(v.to_string());
+                }
+            } else if let Some(rest) = trimmed.strip_prefix("etag:") {
+                let v = rest.trim();
+                if !v.is_empty() {
+                    etag = Some(v.to_string());
+                }
+            } else if let Some(rest) = trimmed.strip_prefix("updated:") {
+                let v = rest.trim();
+                if !v.is_empty() {
+                    updated = Some(v.to_string());
+                }
+            } else if let Some(rest) = trimmed.strip_prefix("recurrence:").or_else(|| trimmed.strip_prefix("repeat:")) {
+                let v = rest.trim();
+                if !v.is_empty() {
+                    recurrence = Some(v.to_string());
+                }
+            } else if let Some(rest) = trimmed.strip_prefix("color:") {
+                let v = rest.trim();
+                if !v.is_empty() {
+                    color = Some(v.to_string());
+                }
+            } else if let Some(rest) = trimmed.strip_prefix("status:") {
+                let v = rest.trim();
+                if !v.is_empty() {
+                    status = Some(v.to_string());
+                }
             } else if let Some(rest) = trimmed.strip_prefix('#') {
                 if title.is_none() {
                     title = Some(rest.trim().to_string());
@@ -168,17 +239,49 @@ impl Event {
         Some(Self {
             id: note.id.clone(),
             line,
+            is_frontmatter: false,
             title,
             date,
             start,
             end,
             location,
             description,
+            external_id,
+            calendar_id,
+            etag,
+            updated,
+            recurrence,
+            color,
+            status,
         })
     }
 
     pub fn is_all_day(&self) -> bool {
         self.start.is_none()
+    }
+
+    /// Returns `true` if this event is linked to a remote Google Calendar / iCal entry.
+    pub fn is_synced(&self) -> bool {
+        self.external_id.as_deref().is_some_and(|s| !s.is_empty())
+    }
+
+    /// Converts this event into an editable [`EventDraft`].
+    pub fn to_draft(&self) -> EventDraft {
+        EventDraft {
+            title: self.title.clone(),
+            date: self.date,
+            start: self.start,
+            end: self.end,
+            location: self.location.clone().unwrap_or_default(),
+            description: self.description.clone().unwrap_or_default(),
+            external_id: self.external_id.clone(),
+            calendar_id: self.calendar_id.clone(),
+            etag: self.etag.clone(),
+            updated: self.updated.clone(),
+            recurrence: self.recurrence.clone(),
+            color: self.color.clone(),
+            status: self.status.clone(),
+        }
     }
 
     /// Human readable time range, e.g. `"14:00 – 15:00"` or `"All day"`.
@@ -205,6 +308,13 @@ pub struct EventDraft {
     pub end: Option<NaiveTime>,
     pub location: String,
     pub description: String,
+    pub external_id: Option<String>,
+    pub calendar_id: Option<String>,
+    pub etag: Option<String>,
+    pub updated: Option<String>,
+    pub recurrence: Option<String>,
+    pub color: Option<String>,
+    pub status: Option<String>,
 }
 
 impl EventDraft {
@@ -216,6 +326,13 @@ impl EventDraft {
             end: None,
             location: String::new(),
             description: String::new(),
+            external_id: None,
+            calendar_id: None,
+            etag: None,
+            updated: None,
+            recurrence: None,
+            color: None,
+            status: None,
         }
     }
 
@@ -250,13 +367,49 @@ impl EventDraft {
             out.push_str(&format!("location: {}\n", self.location.trim()));
         }
         if !self.description.trim().is_empty() {
-            out.push_str(&format!("description: {}\n", self.description.trim()));
+            let desc = self.description.trim().replace('\n', " ");
+            out.push_str(&format!("description: {desc}\n"));
+        }
+        if let Some(ref r) = self.recurrence {
+            if !r.trim().is_empty() {
+                out.push_str(&format!("recurrence: {}\n", r.trim()));
+            }
+        }
+        if let Some(ref c) = self.color {
+            if !c.trim().is_empty() && c.trim() != "default" {
+                out.push_str(&format!("color: {}\n", c.trim()));
+            }
+        }
+        if let Some(ref st) = self.status {
+            if !st.trim().is_empty() && st.trim() != "confirmed" {
+                out.push_str(&format!("status: {}\n", st.trim()));
+            }
+        }
+        if let Some(ref id) = self.external_id {
+            if !id.trim().is_empty() {
+                out.push_str(&format!("google_event_id: {}\n", id.trim()));
+            }
+        }
+        if let Some(ref cal) = self.calendar_id {
+            if !cal.trim().is_empty() {
+                out.push_str(&format!("calendar_id: {}\n", cal.trim()));
+            }
+        }
+        if let Some(ref etag) = self.etag {
+            if !etag.trim().is_empty() {
+                out.push_str(&format!("etag: {}\n", etag.trim()));
+            }
+        }
+        if let Some(ref upd) = self.updated {
+            if !upd.trim().is_empty() {
+                out.push_str(&format!("updated: {}\n", upd.trim()));
+            }
         }
         out.push_str("```\n");
         out
     }
 
-    /// Renders as legacy standalone event note.
+    /// Renders as standalone event note.
     pub fn render(&self) -> String {
         format!("# {}\n\n{}", self.title.trim(), self.render_block())
     }
@@ -312,6 +465,144 @@ impl EventStore {
         let id = vault.unique_id(&NoteId::new(&base)?);
         vault.create(id.clone(), &draft.render())?;
         Ok(id)
+    }
+
+    /// Updates an existing event (either standalone frontmatter note or embedded ```event block).
+    pub fn update(&self, vault: &mut Vault, existing: &Event, draft: &EventDraft) -> Result<()> {
+        draft.validate()?;
+        let note = vault
+            .get(&existing.id)
+            .ok_or_else(|| Error::NotFound(existing.id.as_str().to_string()))?;
+        let content = note.content.clone();
+
+        if existing.is_frontmatter {
+            let (mut fm, _) = crate::frontmatter::Frontmatter::parse(&content);
+            fm.set("type", KIND);
+            fm.set("title", draft.title.trim());
+            fm.set("date", draft.date.format(DATE_FMT).to_string());
+            match draft.start {
+                Some(s) => {
+                    fm.set("start", s.format(TIME_FMT).to_string());
+                }
+                None => {
+                    fm.remove("start");
+                }
+            }
+            match draft.end {
+                Some(e) => {
+                    fm.set("end", e.format(TIME_FMT).to_string());
+                }
+                None => {
+                    fm.remove("end");
+                }
+            }
+            if draft.location.trim().is_empty() {
+                fm.remove("location");
+            } else {
+                fm.set("location", draft.location.trim());
+            }
+            let set_opt = |fm: &mut crate::frontmatter::Frontmatter, k: &str, v: &Option<String>| {
+                if let Some(val) = v.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    fm.set(k, val);
+                } else {
+                    fm.remove(k);
+                }
+            };
+            set_opt(&mut fm, "google_event_id", &draft.external_id);
+            set_opt(&mut fm, "calendar_id", &draft.calendar_id);
+            set_opt(&mut fm, "etag", &draft.etag);
+            set_opt(&mut fm, "updated", &draft.updated);
+            set_opt(&mut fm, "recurrence", &draft.recurrence);
+            set_opt(&mut fm, "color", &draft.color);
+            set_opt(&mut fm, "status", &draft.status);
+
+            let body = if draft.description.trim().is_empty() {
+                String::new()
+            } else {
+                format!("{}\n", draft.description.trim())
+            };
+            let new_content = format!("{}{body}", fm.render());
+            vault.save(&existing.id, &new_content)?;
+            return Ok(());
+        }
+
+        // Replace embedded ```event block starting at `existing.line`.
+        let lines: Vec<&str> = content.lines().collect();
+        if existing.line >= lines.len() || !lines[existing.line].trim().starts_with("```event") {
+            return Err(Error::InvalidEvent(format!(
+                "event block at line {} not found in {}",
+                existing.line, existing.id
+            )));
+        }
+        let mut end_line = existing.line + 1;
+        while end_line < lines.len() && !lines[end_line].trim().starts_with("```") {
+            end_line += 1;
+        }
+        let mut out = String::new();
+        for line in &lines[..existing.line] {
+            out.push_str(line);
+            out.push('\n');
+        }
+        out.push_str(&draft.render_block());
+        if end_line + 1 < lines.len() {
+            for line in &lines[end_line + 1..] {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        vault.save(&existing.id, &out)?;
+        Ok(())
+    }
+
+    /// Deletes an event. Standalone single-event notes in the events folder are deleted;
+    /// embedded ```event blocks are stripped from their host note.
+    pub fn delete(&self, vault: &mut Vault, existing: &Event) -> Result<()> {
+        let note = vault
+            .get(&existing.id)
+            .ok_or_else(|| Error::NotFound(existing.id.as_str().to_string()))?;
+        let content = note.content.clone();
+        let in_events_folder = existing
+            .id
+            .as_str()
+            .starts_with(&format!("{}/", self.folder.trim().trim_matches('/')));
+        let count_in_note = Event::all_from_note(note).len();
+
+        if existing.is_frontmatter || (in_events_folder && count_in_note <= 1) {
+            vault.delete(&existing.id)?;
+            return Ok(());
+        }
+
+        let lines: Vec<&str> = content.lines().collect();
+        if existing.line >= lines.len() || !lines[existing.line].trim().starts_with("```event") {
+            return Err(Error::InvalidEvent(format!(
+                "event block at line {} not found in {}",
+                existing.line, existing.id
+            )));
+        }
+        let mut end_line = existing.line + 1;
+        while end_line < lines.len() && !lines[end_line].trim().starts_with("```") {
+            end_line += 1;
+        }
+        let mut out = String::new();
+        for line in &lines[..existing.line] {
+            out.push_str(line);
+            out.push('\n');
+        }
+        if end_line + 1 < lines.len() {
+            for line in &lines[end_line + 1..] {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        vault.save(&existing.id, &out)?;
+        Ok(())
+    }
+
+    /// Finds an event by its external sync ID (e.g. Google Calendar event ID or iCal UID).
+    pub fn find_by_external_id(&self, vault: &Vault, external_id: &str) -> Option<Event> {
+        self.all(vault)
+            .into_iter()
+            .find(|e| e.external_id.as_deref() == Some(external_id))
     }
 
     /// Every event assembled from all notes across the vault, sorted chronologically.

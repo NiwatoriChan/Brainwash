@@ -22,19 +22,31 @@ pub use colors::{QUICK_COLORS, QuickColorDef};
 
 pub const ID: &str = "core.quick_note";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum QuickTab {
+    #[default]
+    Notes,
+    Archived,
+}
+
 pub struct QuickNoteModule {
     pub composer_title: TextEdit,
     pub composer_body: TextEdit,
+    pub composer_labels: TextEdit,
     pub composer_expanded: bool,
     pub composer_pinned: bool,
     pub composer_color: String,
 
     pub search_query: TextEdit,
+    pub active_tab: QuickTab,
+    pub active_label: Option<String>,
 
     pub edit_note: Option<NoteId>,
     pub edit_title: TextEdit,
     pub edit_body: TextEdit,
+    pub edit_labels: TextEdit,
     pub edit_pinned: bool,
+    pub edit_archived: bool,
     pub edit_color: String,
 
     pub show_quick_capture_modal: bool,
@@ -52,14 +64,19 @@ impl QuickNoteModule {
         Self {
             composer_title: TextEdit::new(""),
             composer_body: TextEdit::new(""),
+            composer_labels: TextEdit::new(""),
             composer_expanded: false,
             composer_pinned: false,
             composer_color: "default".into(),
             search_query: TextEdit::new(""),
+            active_tab: QuickTab::Notes,
+            active_label: None,
             edit_note: None,
             edit_title: TextEdit::new(""),
             edit_body: TextEdit::new(""),
+            edit_labels: TextEdit::new(""),
             edit_pinned: false,
+            edit_archived: false,
             edit_color: "default".into(),
             show_quick_capture_modal: false,
             quick_capture_buffer: TextEdit::new(""),
@@ -74,7 +91,7 @@ impl Module for QuickNoteModule {
             aliases: &[],
             name: "Quick Notes",
             version: "0.2.0",
-            description: "Google Keep-style masonry cards and instant Ctrl+Q capture logged to daily notes.",
+            description: "Google Keep-style cards with labels, archive, checklists, colors, Keep sync, and Ctrl+Q capture.",
             view_type: ModuleViewType::MainWorkspace,
             ribbon_button: Some(RibbonButton {
                 icon: ModuleIcon::Named("quick_note"),
